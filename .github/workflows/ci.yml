@@ -2,7 +2,7 @@ name: CI
 
 # Every push to main and every pull request runs the tests on Windows and on Linux.
 # A push to main that changes the program (see scripts/release.js) is then released on its own, under an automatic version:
-#   MapScraper.exe (Windows) and mapscraper-linux-x64.tar.gz (Linux), each with its SHA-256, on a GitHub release.
+#   MapScraper.exe and MapScraper-Setup.exe (Windows installer), mapscraper-linux-x64.tar.gz (Linux), each with its SHA-256, on a GitHub release.
 # Nothing to tag or to edit. "Run workflow" (Actions tab) releases by hand and lets you choose the bump. Rules: README, "Releasing".
 on:
   push:
@@ -79,6 +79,8 @@ jobs:
             files: |
               dist/MapScraper.exe
               dist/MapScraper.exe.sha256
+              dist/MapScraper-Setup.exe
+              dist/MapScraper-Setup.exe.sha256
           - name: linux
             os: ubuntu-latest
             build: build:linux
@@ -101,6 +103,16 @@ jobs:
         run: node scripts/release.js apply --version "$VERSION"
       - run: npm ci
       - run: npm run ${{ matrix.build }}
+      - name: Installer (Windows)
+        if: matrix.name == 'windows'
+        shell: bash
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          iscc="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+          [ -x "$iscc" ] || { choco install innosetup --version 6.4.3 -y --no-progress; }
+          "$iscc" "/DAppVersion=$VERSION" installer/MapScraper.iss
+          node scripts/checksum.js dist/MapScraper-Setup.exe
       - name: Package (Linux)
         if: matrix.name == 'linux'
         run: |

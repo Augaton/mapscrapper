@@ -46,6 +46,9 @@ published. Whatever it cannot find is reported together with **who uses it**, do
 1. **Download** the program from the [latest release](https://github.com/Augaton/mapscrapper/releases/latest): `MapScraper.exe`
    for Windows, `mapscraper-linux-x64.tar.gz` for Linux. Each file comes with a `.sha256`: check it with
    `certutil -hashfile MapScraper.exe SHA256` (Windows) or `sha256sum -c mapscraper-linux-x64.tar.gz.sha256` (Linux).
+   Windows also has `MapScraper-Setup.exe`, an installer that needs no administrator rights: it installs into
+   `%LOCALAPPDATA%\Programs\MapScraper`, adds the Start menu entry (and, if you tick them, a Desktop shortcut and the right-click
+   entry) and an *Installed apps* entry to uninstall. Your settings are kept on uninstall.
 2. **Windows:** put the exe in a dedicated folder and double-click it, or **drag a `.vmf` / `.bsp` onto it**. Settings can also add
    an *Extract with MapScraper* entry to the right-click menu of those files.
    **Linux:** `tar -xzf mapscraper-linux-x64.tar.gz`, then `./mapscraper` (or `./mapscraper map.vmf --dry-run`).
@@ -311,7 +314,7 @@ There is nothing to tag and no version to edit. GitHub Actions (`.github/workflo
 every push to `main` and every pull request. When a push to `main` changes the program, the workflow then publishes it by itself:
 
 1. **Plan.** `scripts/release.js` decides whether to release and under which version (below).
-2. **Build.** On Windows `MapScraper.exe`, on Linux `mapscraper-linux-x64.tar.gz`, each with its `.sha256`, each started once as a
+2. **Build.** On Windows `MapScraper.exe` and its installer `MapScraper-Setup.exe` (`installer/MapScraper.iss`, Inno Setup), on Linux `mapscraper-linux-x64.tar.gz`, each with its `.sha256`, each started once as a
    smoke test that checks the version it shows.
 3. **Publish.** A commit `Release vX.Y.Z` sets the version in `package.json`, the lockfile and `CHANGELOG.md`, the tag `vX.Y.Z` is
    pushed, and the GitHub release is created with both files and the notes.

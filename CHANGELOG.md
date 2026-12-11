@@ -3,6 +3,12 @@
 Each release is a `## <version>` section below: the release workflow publishes that section as the release notes
 (see *Releasing* in the README).
 
+## Unreleased
+
+### Added
+- **Windows installer.** Releases carry `MapScraper-Setup.exe` (Inno Setup, English / French, no administrator rights): Start menu entry,
+  optional Desktop shortcut and Explorer right-click entry, uninstall from *Installed apps*. Settings and cache are kept on uninstall.
+
 ## 2.7.0 - 2026-11-22
 
 ### Added
