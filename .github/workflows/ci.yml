@@ -109,6 +109,16 @@ jobs:
           fi
           cd dist
           for f in *; do sha256sum "$f" > "$f.sha256"; done # the "hash  name" layout of sha256sum
+      - name: Installer (Windows)
+        if: matrix.name == 'windows'
+        shell: bash
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          iscc="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+          [ -x "$iscc" ] || { choco install innosetup --version 6.4.3 -y --no-progress; }
+          "$iscc" "/DAppVersion=$VERSION" installer/MapScraper.iss
+          (cd dist && sha256sum MapScraper-Setup.exe > MapScraper-Setup.exe.sha256)
       - name: Smoke test (the binary starts and shows its version)
         shell: bash
         env:

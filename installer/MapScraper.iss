@@ -1,4 +1,4 @@
-; Windows installer (Inno Setup 6). Built by the CI after "npm run build": iscc /DAppVersion=X.Y.Z installer\MapScraper.iss
+; Windows installer (Inno Setup 6). Built by the CI after the release build (the CI copies it to dist\MapScraper.exe): iscc /DAppVersion=X.Y.Z installer\MapScraper.iss
 ; Per-user install, no administrator rights: files in %LOCALAPPDATA%\Programs, keys in HKCU only.
 ; The settings (config.json) and the workshop cache are never touched by the uninstaller.
 #ifndef AppVersion
