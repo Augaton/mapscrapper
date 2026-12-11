@@ -1,6 +1,5 @@
-# Weekly pull requests for the pinned GitHub Actions (commit SHA + "# vX" comment) and for the npm dependencies.
-# Nothing is merged by itself: every update goes through the tests (CI) first. A merged npm update changes package.json /
-# package-lock.json, so it also releases a patch version (see "Releasing" in the README).
+# Weekly pull requests for the pinned GitHub Actions (commit SHA + "# vX" comment) and for the Rust dependencies.
+# Nothing is merged by itself: every update goes through the tests (CI) first. A merged cargo update changes rust/Cargo.lock, so it also releases a patch version (see "Releasing" in the README).
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -9,8 +8,8 @@ updates:
       interval: weekly
     commit-message:
       prefix: "chore(ci)"
-  - package-ecosystem: npm
-    directory: /
+  - package-ecosystem: cargo
+    directory: /rust
     schedule:
       interval: weekly
     open-pull-requests-limit: 5

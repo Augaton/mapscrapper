@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 'use strict';
-// Release planning for the CI (.github/workflows/ci.yml). No dependency: it runs before "npm ci". Rules: "Releasing" in the README.
+// Release planning for the CI (.github/workflows/ci.yml). No dependency: it runs before the build. Rules: "Releasing" in the README.
 //   node scripts/release.js plan  [--bump auto|patch|minor|major] [--event push|dispatch]   key=value lines for $GITHUB_OUTPUT
-//   node scripts/release.js apply --version X.Y.Z [--changelog]   version in package.json / package-lock.json; with --changelog also stamps CHANGELOG.md
+//   node scripts/release.js apply --version X.Y.Z [--changelog]   version in package.json (what the update check of the installed programs reads), rust/Cargo.toml and rust/Cargo.lock; with --changelog also stamps CHANGELOG.md
 //   node scripts/release.js notes --version X.Y.Z                 release notes (Markdown) on stdout
 const fs = require('fs');
 const path = require('path');
@@ -11,7 +11,7 @@ const { execFileSync } = require('child_process');
 const SEMVER = /^v?(\d+)\.(\d+)\.(\d+)$/;
 // A change in one of these is worth a release. Documentation, screenshots, tests, CI files and the scripts of this folder alone are not:
 // none of them ends up in the program.
-const CODE_PATHS = ['main.js', 'src', 'package.json', 'package-lock.json'];
+const CODE_PATHS = ['rust/src', 'rust/Cargo.toml', 'rust/Cargo.lock', 'package.json'];
 const BUMPS = ['auto', 'patch', 'minor', 'major'];
 
 // ---------- versions ----------
@@ -87,6 +87,18 @@ function setVersion(file, version, count) {
   fs.writeFileSync(file, text);
 }
 
+/** The version of the [package] table of Cargo.toml (the first `version = "..."` line). */
+function setCargoVersion(file, version) {
+  if (!fs.existsSync(file)) return;
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf-8').replace(/^(version\s*=\s*")[^"]*(")/m, `$1${version}$2`));
+}
+
+/** The version of our own entry in Cargo.lock (cargo refuses a locked build when it differs). */
+function setLockVersion(file, version) {
+  if (!fs.existsSync(file)) return;
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf-8').replace(/(\[\[package\]\]\r?\nname = "mapscraper"\r?\nversion = ")[^"]*(")/, `$1${version}$2`));
+}
+
 /** [{ title, start, end }] for every "## " heading (a "### " is not one). */
 function sections(lines) {
   const out = [];
@@ -125,7 +137,8 @@ function stampChangelog(text, version, date, commits) {
 function applyVersion({ cwd = process.cwd(), version, changelog = false, date = new Date().toISOString().slice(0, 10) }) {
   if (!parse(version)) throw new Error(`not a version: ${version}`);
   setVersion(path.join(cwd, 'package.json'), version, 1);
-  setVersion(path.join(cwd, 'package-lock.json'), version, 2); // the package itself, and its entry "" in "packages"
+  setCargoVersion(path.join(cwd, 'rust', 'Cargo.toml'), version);
+  setLockVersion(path.join(cwd, 'rust', 'Cargo.lock'), version);
   if (changelog) {
     const file = path.join(cwd, 'CHANGELOG.md');
     const last = listTags(cwd).sort((a, b) => compare(b, a))[0];
@@ -166,4 +179,4 @@ if (require.main === module) {
   try { main(process.argv.slice(2)); } catch (e) { console.error(e.message); process.exit(1); }
 }
 
-module.exports = { parse, compare, bump, levelOf, plan, sections, notesOf, stampChangelog, setVersion, applyVersion, releaseNotes, commitsSince, CODE_PATHS };
+module.exports = { setCargoVersion, setLockVersion, parse, compare, bump, levelOf, plan, sections, notesOf, stampChangelog, setVersion, applyVersion, releaseNotes, commitsSince, CODE_PATHS };

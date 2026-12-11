@@ -36,12 +36,10 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm test
+      - run: rustup update stable
+      - run: cargo test --locked --manifest-path rust/Cargo.toml
+      - run: cargo clippy --locked --all-targets --manifest-path rust/Cargo.toml -- -D warnings
+      - run: node test/release.js
 
   plan:
     name: plan the release
@@ -75,7 +73,6 @@ jobs:
         include:
           - name: windows
             os: windows-latest
-            build: build
             files: |
               dist/MapScraper.exe
               dist/MapScraper.exe.sha256
@@ -83,43 +80,36 @@ jobs:
               dist/MapScraper-Setup.exe.sha256
           - name: linux
             os: ubuntu-latest
-            build: build:linux
             files: |
               dist/mapscraper-linux-x64.tar.gz
               dist/mapscraper-linux-x64.tar.gz.sha256
     steps:
-      # The token is not left in .git/config while "npm ci" runs the install scripts of the dependencies, and the binaries that
-      # are shipped are built from a clean install: no cache is restored.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: 22
+      - run: rustup update stable
       - name: Set the version (the binary shows it)
         shell: bash
         env:
           VERSION: ${{ needs.plan.outputs.version }}
         run: node scripts/release.js apply --version "$VERSION"
-      - run: npm ci
-      - run: npm run ${{ matrix.build }}
-      - name: Installer (Windows)
-        if: matrix.name == 'windows'
+      # From the repository root, so that .cargo/config.toml (static C runtime on Windows) applies
+      - run: cargo build --release --locked --manifest-path rust/Cargo.toml
+      - name: Package
         shell: bash
-        env:
-          VERSION: ${{ needs.plan.outputs.version }}
         run: |
-          iscc="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
-          [ -x "$iscc" ] || { choco install innosetup --version 6.4.3 -y --no-progress; }
-          "$iscc" "/DAppVersion=$VERSION" installer/MapScraper.iss
-          node scripts/checksum.js dist/MapScraper-Setup.exe
-      - name: Package (Linux)
-        if: matrix.name == 'linux'
-        run: |
-          chmod +x dist/mapscraper
-          tar --owner=0 --group=0 --numeric-owner --mode=755 -czf dist/mapscraper-linux-x64.tar.gz -C dist mapscraper
-          node scripts/checksum.js dist/mapscraper-linux-x64.tar.gz
-      - name: Smoke test (the binary starts, shows its version, finds its font)
+          mkdir dist
+          if [ "${{ matrix.name }}" = linux ]; then
+            cp rust/target/release/mapscraper dist/mapscraper
+            chmod +x dist/mapscraper
+            tar --owner=0 --group=0 --numeric-owner --mode=755 -czf dist/mapscraper-linux-x64.tar.gz -C dist mapscraper
+            rm dist/mapscraper
+          else
+            cp rust/target/release/mapscraper.exe dist/MapScraper.exe
+          fi
+          cd dist
+          for f in *; do sha256sum "$f" > "$f.sha256"; done # the "hash  name" layout of sha256sum
+      - name: Smoke test (the binary starts and shows its version)
         shell: bash
         env:
           VERSION: ${{ needs.plan.outputs.version }}
@@ -147,7 +137,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: write # the version commit, the tag and the release. Only repository scripts run here, never "npm ci".
+      contents: write # the version commit, the tag and the release. Only repository scripts run here, nothing is built.
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -177,7 +167,7 @@ jobs:
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             node scripts/release.js apply --version "$VERSION" --changelog
-            git add package.json package-lock.json CHANGELOG.md
+            git add package.json rust/Cargo.toml rust/Cargo.lock CHANGELOG.md
             git diff --cached --quiet || git commit --quiet -m "Release $TAG [skip ci]"
             git tag -a "$TAG" -m "$TAG"
             git push --atomic origin HEAD:refs/heads/main "refs/tags/$TAG"

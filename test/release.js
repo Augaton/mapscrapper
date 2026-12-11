@@ -28,7 +28,7 @@ function repo(version = '2.7.0') {
   const dir = path.join(root, `r${++counter}`);
   fs.mkdirSync(dir);
   git(dir, 'init', '-q');
-  commit(dir, 'Initial', { 'package.json': `{\n  "name": "x",\n  "version": "${version}"\n}\n`, 'main.js': '1', 'src/a.js': '1', 'README.md': 'r', 'CHANGELOG.md': CHANGELOG });
+  commit(dir, 'Initial', { 'package.json': `{\n  "name": "x",\n  "version": "${version}"\n}\n`, 'rust/src/main.rs': '1', 'rust/src/a.rs': '1', 'README.md': 'r', 'CHANGELOG.md': CHANGELOG });
   return dir;
 }
 const released = (dir, tag = 'v2.7.0') => git(dir, 'tag', tag);
@@ -59,10 +59,10 @@ test('nothing is released twice, nor for a release commit nor for [skip release]
   const d = repo();
   released(d);
   assert.match(R.plan({ cwd: d }).reason, /already v2\.7\.0/);
-  commit(d, 'Fix a bug [skip release]', { 'src/a.js': '2' });
+  commit(d, 'Fix a bug [skip release]', { 'rust/src/a.rs': '2' });
   assert.match(R.plan({ cwd: d }).reason, /skip release/);
   assert.strictEqual(R.plan({ cwd: d, event: 'dispatch' }).version, '2.7.1', 'the button ignores the marker');
-  commit(d, 'Release v2.7.1 [skip ci]', { 'src/a.js': '3' });
+  commit(d, 'Release v2.7.1 [skip ci]', { 'rust/src/a.rs': '3' });
   assert.match(R.plan({ cwd: d }).reason, /release commit/);
 });
 test('documentation, tests and CI alone do not release; code does; a pending code change survives a later docs push', () => {
@@ -71,7 +71,7 @@ test('documentation, tests and CI alone do not release; code does; a pending cod
   commit(d, 'Update the README', { 'README.md': 'r2', 'test/t.js': 't', '.github/workflows/ci.yml': 'x', 'scripts/other.js': 'y', 'assets/a.png': 'p' });
   assert.match(R.plan({ cwd: d }).reason, /documentation, tests or CI/);
   assert.deepStrictEqual([R.plan({ cwd: d, event: 'dispatch' }).release, R.plan({ cwd: d, event: 'dispatch' }).version], [true, '2.7.1']);
-  commit(d, 'Speed up the lookup', { 'src/a.js': '2' });
+  commit(d, 'Speed up the lookup', { 'rust/src/a.rs': '2' });
   commit(d, 'Polish the README', { 'README.md': 'r3' });
   const p = R.plan({ cwd: d });
   assert.deepStrictEqual([p.release, p.version], [true, '2.7.1'], 'the code change of two commits ago is released');
@@ -79,11 +79,11 @@ test('documentation, tests and CI alone do not release; code does; a pending cod
 test('the next version follows the commits: patch by default, feat: minor, breaking: major, or what was asked', () => {
   const d = repo();
   released(d);
-  commit(d, 'Fix a bug', { 'src/a.js': '2' });
+  commit(d, 'Fix a bug', { 'rust/src/a.rs': '2' });
   assert.strictEqual(R.plan({ cwd: d }).version, '2.7.1');
-  commit(d, 'feat: a new option', { 'src/a.js': '3' });
+  commit(d, 'feat: a new option', { 'rust/src/a.rs': '3' });
   assert.strictEqual(R.plan({ cwd: d }).version, '2.8.0');
-  commit(d, 'feat(cli)!: drop an option', { 'main.js': '2' });
+  commit(d, 'feat(cli)!: drop an option', { 'rust/src/main.rs': '2' });
   assert.strictEqual(R.plan({ cwd: d }).version, '3.0.0');
   assert.strictEqual(R.plan({ cwd: d, bump: 'patch', event: 'dispatch' }).version, '2.7.1');
   assert.strictEqual(R.plan({ cwd: d, bump: 'minor', event: 'dispatch' }).version, '2.8.0');
@@ -94,13 +94,13 @@ test('the highest tag wins, not the latest one; a version bumped by hand is used
   released(d, 'v2.9.0');
   released(d, 'v2.10.0');
   released(d, 'v2.8.5');
-  commit(d, 'Fix', { 'src/a.js': '2' });
+  commit(d, 'Fix', { 'rust/src/a.rs': '2' });
   assert.deepStrictEqual([R.plan({ cwd: d }).previous, R.plan({ cwd: d }).version], ['v2.10.0', '2.10.1']);
   commit(d, 'Big change', { 'package.json': '{\n  "name": "x",\n  "version": "3.1.0"\n}\n' });
   const p = R.plan({ cwd: d });
   assert.deepStrictEqual([p.version, /by hand/.test(p.how)], ['3.1.0', true]);
   git(d, 'tag', 'v3.1.0');
-  commit(d, 'Fix again', { 'src/a.js': '3' });
+  commit(d, 'Fix again', { 'rust/src/a.rs': '3' });
   assert.strictEqual(R.plan({ cwd: d }).version, '3.1.1', 'package.json equal to a released version: bump');
 });
 test('the command prints key=value lines for $GITHUB_OUTPUT', () => {
@@ -135,37 +135,39 @@ test('releaseNotes: the section, or the commits when there is none, and a link t
   const d = repo();
   assert.strictEqual(R.releaseNotes({ cwd: d, version: '2.7.0', repository: 'o/r' }), '### Added\n- first\n');
   released(d);
-  commit(d, 'Fix a bug', { 'src/a.js': '2' });
+  commit(d, 'Fix a bug', { 'rust/src/a.rs': '2' });
   assert.strictEqual(R.releaseNotes({ cwd: d, version: '2.7.1', repository: 'o/r' }), '- Fix a bug\n\n**Full changelog**: https://github.com/o/r/compare/v2.7.0...v2.7.1\n');
   assert.strictEqual(R.releaseNotes({ cwd: d, version: '2.7.1', repository: '' }), '- Fix a bug\n');
 });
-test('apply sets the version in package.json and in the lockfile (the package and its "" entry) and nothing else', () => {
+test('apply sets the version in package.json, Cargo.toml and Cargo.lock (our own entry only) and nothing else', () => {
   const d = path.join(root, 'apply');
   fs.mkdirSync(d);
-  const here = path.join(__dirname, '..');
-  for (const f of ['package.json', 'package-lock.json']) fs.copyFileSync(path.join(here, f), path.join(d, f));
-  const before = { pkg: fs.readFileSync(path.join(d, 'package.json'), 'utf-8'), lock: JSON.parse(fs.readFileSync(path.join(d, 'package-lock.json'), 'utf-8')) };
+  write(d, 'package.json', '{\n  "name": "x",\n  "version": "2.7.0"\n}\n');
+  write(d, 'rust/Cargo.toml', '[package]\nname = "mapscraper"\nversion = "2.7.0"\nedition = "2021"\n\n[dependencies]\nregex = { version = "1", features = [] }\n');
+  write(d, 'rust/Cargo.lock', 'version = 4\n\n[[package]]\nname = "regex"\nversion = "1.0.0"\n\n[[package]]\nname = "mapscraper"\nversion = "2.7.0"\ndependencies = [\n "regex",\n]\n');
   R.applyVersion({ cwd: d, version: '9.8.7' });
-  const pkg = JSON.parse(fs.readFileSync(path.join(d, 'package.json'), 'utf-8')), lock = JSON.parse(fs.readFileSync(path.join(d, 'package-lock.json'), 'utf-8'));
-  assert.deepStrictEqual([pkg.version, lock.version, lock.packages[''].version], ['9.8.7', '9.8.7', '9.8.7']);
-  assert.strictEqual(lock.packages['node_modules/figlet'].version, before.lock.packages['node_modules/figlet'].version, 'dependencies untouched');
-  const changed = fs.readFileSync(path.join(d, 'package.json'), 'utf-8').split('\n').filter((l, i) => l !== before.pkg.split('\n')[i]);
-  assert.strictEqual(changed.length, 1, 'package.json keeps its layout');
+  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(d, 'package.json'), 'utf-8')).version, '9.8.7');
+  const toml = fs.readFileSync(path.join(d, 'rust/Cargo.toml'), 'utf-8');
+  assert.ok(toml.includes('version = "9.8.7"\nedition') && toml.includes('regex = { version = "1"'), toml);
+  const lock = fs.readFileSync(path.join(d, 'rust/Cargo.lock'), 'utf-8');
+  assert.ok(lock.includes('name = "mapscraper"\nversion = "9.8.7"') && lock.includes('name = "regex"\nversion = "1.0.0"'), lock);
   assert.throws(() => R.applyVersion({ cwd: d, version: 'latest' }), /not a version/);
 });
 test('apply --changelog stamps the changelog from the commits since the last release', () => {
   const d = repo();
-  write(d, 'package-lock.json', '{\n  "name": "x",\n  "version": "2.7.0",\n  "packages": {\n    "": {\n      "name": "x",\n      "version": "2.7.0"\n    }\n  }\n}\n');
   released(d);
-  commit(d, 'Fix a bug', { 'src/a.js': '2' });
+  commit(d, 'Fix a bug', { 'rust/src/a.rs': '2' });
   R.applyVersion({ cwd: d, version: '2.7.1', changelog: true, date: '2030-02-03' });
   assert.ok(fs.readFileSync(path.join(d, 'CHANGELOG.md'), 'utf-8').includes('## 2.7.1 - 2030-02-03\n\n- Fix a bug\n\n## 2.7.0'));
   assert.strictEqual(JSON.parse(fs.readFileSync(path.join(d, 'package.json'), 'utf-8')).version, '2.7.1');
 });
-test('this repository: package.json is a version, and the changelog has a section for it', () => {
+test('this repository: package.json, Cargo.toml and Cargo.lock agree on the version, and the changelog has a section for it', () => {
   const here = path.join(__dirname, '..');
+  const cargo = (f, re) => re.exec(fs.readFileSync(path.join(here, f), 'utf-8'))[1];
   const version = JSON.parse(fs.readFileSync(path.join(here, 'package.json'), 'utf-8')).version;
   assert.ok(R.parse(version), version);
+  assert.strictEqual(cargo('rust/Cargo.toml', /^version\s*=\s*"([^"]*)"/m), version, 'rust/Cargo.toml');
+  assert.strictEqual(cargo('rust/Cargo.lock', /name = "mapscraper"\nversion = "([^"]*)"/), version, 'rust/Cargo.lock');
   assert.ok(R.notesOf(fs.readFileSync(path.join(here, 'CHANGELOG.md'), 'utf-8'), version), `CHANGELOG.md has no "## ${version}" section`);
 });
 

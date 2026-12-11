@@ -9,7 +9,7 @@
   <a href="https://github.com/Augaton/mapscrapper/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/Augaton/mapscrapper/total?color=2f9e63"></a>
   <a href="https://github.com/Augaton/mapscrapper/actions/workflows/ci.yml"><img alt="Tests" src="https://img.shields.io/github/actions/workflow/status/Augaton/mapscrapper/ci.yml?branch=main&label=tests"></a>
   <img alt="Platforms: Windows and Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-0078d4">
-  <img alt="Node 22 or later" src="https://img.shields.io/badge/node-%E2%89%A522-339933">
+  <img alt="Written in Rust" src="https://img.shields.io/badge/rust-stable-b7410e">
   <img alt="License: ISC" src="https://img.shields.io/badge/license-ISC-blue">
 </p>
 
@@ -55,7 +55,7 @@ published. Whatever it cannot find is reported together with **who uses it**, do
 3. **Pick what you want** from the menu. The interface is in English or French depending on the system (`--lang en|fr`),
    and the Garry's Mod folder is found through Steam, then remembered (`--game <dir>` to give it).
 
-From source (Node 22 or later, Windows or Linux): `npm install`, then `npm start`. On Linux the settings live in
+From source (a stable [Rust toolchain](https://rustup.rs), Windows or Linux): `cargo run --release --manifest-path rust/Cargo.toml -- map.vmf`. On Linux the settings live in
 `~/.config/MapScraper/config.json` and the workshop cache in `~/.cache/MapScraper` (`XDG_CONFIG_HOME` / `XDG_CACHE_HOME` are honoured).
 The Explorer right-click menu, and `--compress-bsp` (it needs the Windows tool `bspzipplusplus.exe`), are Windows-only.
 
@@ -296,31 +296,31 @@ GitHub; for something sensitive, contact the maintainer through their GitHub pro
 ## Development
 
 ```console
-npm test             # five self-contained suites (synthetic game folder, BSP / GMA / LZMA / VTF / MDL fixtures, CLI end to end, release logic)
-npm run build        # pinned @yao-pkg/pkg → dist/MapScraper.exe + MapScraper.exe.sha256 (verify: certutil -hashfile MapScraper.exe SHA256)
-npm run build:linux  # the same program for Linux x64 → dist/mapscraper (the CI packs it as mapscraper-linux-x64.tar.gz)
-npm run vector       # regenerate the LZMA test vector (needs the xz command)
+cargo test --manifest-path rust/Cargo.toml                 # unit tests and integration tests (synthetic game folder, BSP / GMA / LZMA / VTF / MDL fixtures, CLI end to end)
+cargo clippy --all-targets --manifest-path rust/Cargo.toml # must stay clean (CI runs it with -D warnings)
+cargo build --release --manifest-path rust/Cargo.toml      # → rust/target/release/mapscraper (mapscraper.exe on Windows)
+node test/release.js                                       # the release logic (scripts/release.js; node without any dependency)
 ```
 
-Source layout: `main.js` (CLI) · `src/scraper.js` (engine: `plan()` then `execute()`) · `src/ui.js` (menus, progress bar) ·
-`src/report.js` (text + HTML reports) · `src/i18n.js` (English / French) · `src/steam.js` · `src/watch.js` · `src/winshell.js` ·
-`src/bsp.js` (BSP reader + pakfile writer) · `src/gma.js` (GMA reader + workshop index) · `src/lzma.js` (LZMA decoder) ·
-`src/publish.js` (whitelist, `.gma` writer) · `src/vtf.js` + `src/optimize.js` (texture codec / optimiser) · `src/mdl.js` ·
-`src/vpk.js` · `src/kv.js` · `src/prefetch.js` (parallel first-open of big file lists) · `src/paths.js` (where the settings and the cache live) ·
-`scripts/release.js` (version and notes of a release) · `assets/` (logo and screenshots of this README).
+Source layout (`rust/src/`): `main.rs` + `cli.rs` / `cli_run.rs` (command line, menus, steps) · `scraper*.rs` (engine: `plan()` then
+`execute()`) · `ui.rs` (prompts, progress bar, colours) · `report.rs` (text + HTML reports) · `i18n.rs` + `i18n_catalog.rs` (English / French) ·
+`steam.rs` · `watch.rs` · `winshell.rs` · `bsp.rs` (BSP reader + pakfile writer) · `gma.rs` (GMA reader + workshop index) · `lzma.rs` (LZMA decoder) ·
+`publish.rs` (whitelist, `.gma` writer) · `vtf.rs` + `optimize.rs` (texture codec / optimiser) · `mdl.rs` · `pcf.rs` · `vpk.rs` · `kv.rs` · `keys.rs` ·
+`prefetch.rs` (parallel first open of big file lists) · `paths.rs` (where the settings and the cache live). Outside the crate:
+`scripts/release.js` (version and notes of a release) · `package.json` (only the version the installed programs read to check for updates) · `assets/` (logo and screenshots of this README).
 
 ### Releasing
 
-There is nothing to tag and no version to edit. GitHub Actions (`.github/workflows/ci.yml`) runs `npm test` on Windows and Linux for
+There is nothing to tag and no version to edit. GitHub Actions (`.github/workflows/ci.yml`) runs `cargo test`, `cargo clippy` and the release tests on Windows and Linux for
 every push to `main` and every pull request. When a push to `main` changes the program, the workflow then publishes it by itself:
 
 1. **Plan.** `scripts/release.js` decides whether to release and under which version (below).
 2. **Build.** On Windows `MapScraper.exe` and its installer `MapScraper-Setup.exe` (`installer/MapScraper.iss`, Inno Setup), on Linux `mapscraper-linux-x64.tar.gz`, each with its `.sha256`, each started once as a
    smoke test that checks the version it shows.
-3. **Publish.** A commit `Release vX.Y.Z` sets the version in `package.json`, the lockfile and `CHANGELOG.md`, the tag `vX.Y.Z` is
+3. **Publish.** A commit `Release vX.Y.Z` sets the version in `package.json`, `rust/Cargo.toml`, `rust/Cargo.lock` and `CHANGELOG.md`, the tag `vX.Y.Z` is
    pushed, and the GitHub release is created with both files and the notes.
 
-**What counts.** Only a change in `main.js`, `src/`, `package.json` or `package-lock.json` releases. Documentation, tests, assets and
+**What counts.** Only a change in `rust/src/`, `rust/Cargo.toml`, `rust/Cargo.lock` or `package.json` releases. Documentation, tests, assets and
 CI files alone do not, and neither does a commit whose message contains `[skip release]`. A pending code change is never lost: a
 later documentation push releases it.
 

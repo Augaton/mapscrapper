@@ -1,0 +1,5 @@
+# The Windows (MSVC) build carries its own C runtime, so the exe starts on a machine that never
+# installed the Visual C++ redistributable. At the repository root because cargo looks for this
+# from the folder it is run in, and CI runs it from here (--manifest-path rust/Cargo.toml).
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]

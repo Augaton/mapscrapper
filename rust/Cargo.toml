@@ -1,0 +1,29 @@
+[package]
+name = "mapscraper"
+version = "2.7.0"
+edition = "2021"
+description = "MapScraper: extracts every asset a Source Engine / Garry's Mod map depends on"
+
+[lib]
+name = "mapscraper"
+path = "src/lib.rs"
+
+[[bin]]
+name = "mapscraper"
+path = "src/main.rs"
+
+[dependencies]
+regex = "1"
+flate2 = "1"
+sha2 = "0.10"
+crc32fast = "1"
+serde_json = { version = "1", features = ["float_roundtrip"] }
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+
+[lints.clippy]
+chunks_exact_to_as_chunks = "allow"
+
+[profile.release]
+strip = true
+lto = true
+codegen-units = 1

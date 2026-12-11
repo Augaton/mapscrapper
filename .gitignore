@@ -129,3 +129,6 @@ dist
 output/
 *.vmf
 MapScraper.exe
+
+# Rust
+/rust/target/

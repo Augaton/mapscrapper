@@ -5,6 +5,12 @@ Each release is a `## <version>` section below: the release workflow publishes t
 
 ## Unreleased
 
+### Changed
+- **Rewritten in Rust.** Same options, same messages, same files out (extracted tree, `.gma`, reports and `--json` are byte-for-byte the same as 2.7.0).
+  A full run (analyse, copy, optimise textures, `.gma`) of a 14,000-file map takes about a quarter of the time, texture optimisation
+  and LZMA decoding are 4 to 5 times faster, and the program no longer needs Node to be built or run. Releases are smaller and start faster.
+- The workshop index cache is rebuilt once after the update (its file name changed).
+
 ### Added
 - `--gma-from <dir>`: packs an output folder as it is, so a file changed after the extraction (a protected map) is what goes into the `.gma`.
 - **Windows installer.** Releases carry `MapScraper-Setup.exe` (Inno Setup, English / French, no administrator rights): Start menu entry,
