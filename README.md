@@ -145,6 +145,7 @@ Every on/off option has a `--no-<option>` form. `mapscraper --help` prints the s
 | Option | |
 |---|---|
 | `--gma`, `--split-mb <n>` | build `<output>.gma` (or `_part1.gma`, `_part2.gma`… of at most *n* MB) |
+| `--gma-from <dir>` | build the `.gma` of a folder this tool wrote (its `addon.json` inside), as it is now: put a changed file in it first, e.g. a protected `maps/<name>.bsp` |
 | `--title <text>`, `--tags a,b` | addon title (default: the map name) and workshop tags (two at most) |
 | `--description <text>`, `--icon <file>` | description written in `addon.json` and the `.gma`; icon (a 512x512 JPEG, checked at start) used in the `gmpublish` command printed at the end |
 
