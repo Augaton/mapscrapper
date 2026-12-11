@@ -36,7 +36,7 @@ const FLAG_OF = {
   optimizeTextures: 'optimize-textures', keepNormals: 'keep-normals', incremental: 'incremental', allSkins: 'all-skins', compressBsp: 'compress-bsp',
   workshop: 'workshop', fromWorkshop: 'from-workshop', gma: 'gma', openReport: 'open', checkUpdates: 'check-updates',
 };
-const VALUE_OPTS = ['game', 'vmf', 'bsp', 'out', 'max-texture', 'optimize', 'threads', 'exclude-workshop', 'split-mb', 'title', 'description', 'icon', 'json', 'tags', 'lang'];
+const VALUE_OPTS = ['game', 'vmf', 'bsp', 'out', 'max-texture', 'optimize', 'gma-from', 'threads', 'exclude-workshop', 'split-mb', 'title', 'description', 'icon', 'json', 'tags', 'lang'];
 // Every other --flag is refused: a typo (--dryrun, --optimise-textures) must never run a different job than asked.
 const BOOL_FLAGS = new Set([
   'help', 'h', 'all', 'materials', 'models', 'sounds', 'publish', 'dry-run', 'watch', 'strict', 'yes', 'no-wait', 'save-defaults',
@@ -594,6 +594,7 @@ async function main() {
   }
   let s = resolveSettings(args, cfg);
 
+  const iconArg = args.opts.icon ? path.resolve(ui.unquote(args.opts.icon)) : '';
   const optimizeFolder = async (dir) => {
     const { t, fmt } = ctx;
     if (!fs.existsSync(dir)) throw new Error(t('cli.folderNotFound', { dir }));
@@ -609,6 +610,18 @@ async function main() {
     console.log(`\n${gray(t('sum.report'))} ${white(report)}`);
   };
   if (args.opts.optimize) { await optimizeFolder(path.resolve(ui.unquote(args.opts.optimize))); end(); return; }
+
+  // A folder this tool wrote (addon.json inside), possibly changed since (a protected BSP put in maps/): pack it as it is.
+  if (args.opts['gma-from']) {
+    const dir = path.resolve(ui.unquote(args.opts['gma-from']));
+    let meta;
+    try { meta = JSON.parse(fs.readFileSync(path.join(dir, 'addon.json'), 'utf8')); } catch { throw new Error(ctx.t('cli.folderNotFound', { dir })); }
+    const title = args.opts.title || meta.title || path.basename(dir);
+    const description = args.opts.description || meta.description;
+    await runGma({ outputDir: dir }, { ...s, tags: args.opts.tags ? s.tags : meta.tags || [] }, { title, description, icon: iconArg }, cfg.gamepath || '', ctx);
+    end();
+    return;
+  }
 
   console.log(green(figlet.textSync('MapScraper')));
   console.log(`${gray(ctx.t('cli.madeBy'))} ${white('SpySpaille')} ${gray('❤️')}`);

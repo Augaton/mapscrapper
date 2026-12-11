@@ -6,6 +6,7 @@ Each release is a `## <version>` section below: the release workflow publishes t
 ## Unreleased
 
 ### Added
+- `--gma-from <dir>`: packs an output folder as it is, so a file changed after the extraction (a protected map) is what goes into the `.gma`.
 - **Windows installer.** Releases carry `MapScraper-Setup.exe` (Inno Setup, English / French, no administrator rights): Start menu entry,
   optional Desktop shortcut and Explorer right-click entry, uninstall from *Installed apps*. Settings and cache are kept on uninstall.
 
