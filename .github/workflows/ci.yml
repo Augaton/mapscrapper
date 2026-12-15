@@ -114,6 +114,7 @@ jobs:
         shell: bash
         env:
           VERSION: ${{ needs.plan.outputs.version }}
+          MSYS_NO_PATHCONV: 1 # Git Bash would turn "/DAppVersion=..." into a path, and ISCC would take it for a second script
         run: |
           iscc="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
           [ -x "$iscc" ] || { choco install innosetup --version 6.4.3 -y --no-progress; }
