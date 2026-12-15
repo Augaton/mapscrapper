@@ -3,7 +3,7 @@
 Each release is a `## <version>` section below: the release workflow publishes that section as the release notes
 (see *Releasing* in the README).
 
-## Unreleased
+## 3.0.0 - 2026-12-15
 
 ### Changed
 - **Rewritten in Rust.** Same options, same messages, same files out (extracted tree, `.gma`, reports and `--json` are byte-for-byte the same as 2.7.0).

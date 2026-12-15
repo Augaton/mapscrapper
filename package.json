@@ -1,6 +1,6 @@
 {
   "name": "mapscraper",
-  "version": "2.7.0",
+  "version": "3.0.0",
   "private": true,
   "description": "Version marker only: the installed programs read it from the repository to tell that a newer release exists. MapScraper itself is the Rust crate in rust/.",
   "author": "SpySpaille",

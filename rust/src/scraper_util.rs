@@ -162,10 +162,10 @@ pub fn extname(p: &str) -> &str {
     &p[start_dot as usize..end as usize]
 }
 
-/// Node's `path.basename` for a "/"-separated path.
+/// Node's `path.basename` (separators: "/" everywhere, "\" too on Windows, like `extname`).
 pub fn basename(p: &str) -> &str {
-    let t = p.trim_end_matches('/');
-    t.rsplit('/').next().unwrap_or("")
+    let sep = |c: char| c.is_ascii() && is_sep(c as u8);
+    p.trim_end_matches(sep).rsplit(sep).next().unwrap_or("")
 }
 
 // ---------- ordered collections ----------
@@ -585,6 +585,17 @@ mod tests {
         assert_eq!(norm("\u{feff}ABC\u{a0}"), "abc");
         assert_eq!(norm("\u{85}A"), "\u{85}a");
         assert_eq!(norm("/"), "");
+    }
+
+    #[test]
+    fn basename_matches_node() {
+        for (p, b) in [("a/b.vmf", "b.vmf"), ("b.vmf", "b.vmf"), ("a/b/", "b"), ("/", ""), ("", "")] {
+            assert_eq!(basename(p), b, "{p}");
+        }
+        #[cfg(windows)]
+        assert_eq!(basename(r"C:\maps\a/b.vmf"), "b.vmf");
+        #[cfg(not(windows))]
+        assert_eq!(basename(r"a\b"), r"a\b");
     }
 
     #[test]

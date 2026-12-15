@@ -386,7 +386,7 @@ fn menu_with_piped_answers_french_output_reports_and_remembered_map() {
     let saved = cfg_of(&std::fs::read_to_string(&s.config).unwrap());
     assert_eq!(saved.str("lang"), Some("fr"));
     assert!(matches!(saved.get("recent"), Some(J::Arr(a)) if a.len() == 1));
-    assert_eq!(saved.str("gamepath"), Some(game.as_str()));
+    assert_eq!(saved.str("gamepath").map(Path::new), Some(Path::new(&game))); // as paths: the config keeps the platform's separators
 
     // Analyse, Enter = most recent map; language and game come from the config
     let second = s.run(&["--no-wait", "--no-workshop"], "1\n\nn\n");

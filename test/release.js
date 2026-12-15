@@ -167,7 +167,7 @@ test('this repository: package.json, Cargo.toml and Cargo.lock agree on the vers
   const version = JSON.parse(fs.readFileSync(path.join(here, 'package.json'), 'utf-8')).version;
   assert.ok(R.parse(version), version);
   assert.strictEqual(cargo('rust/Cargo.toml', /^version\s*=\s*"([^"]*)"/m), version, 'rust/Cargo.toml');
-  assert.strictEqual(cargo('rust/Cargo.lock', /name = "mapscraper"\nversion = "([^"]*)"/), version, 'rust/Cargo.lock');
+  assert.strictEqual(cargo('rust/Cargo.lock', /name = "mapscraper"\r?\nversion = "([^"]*)"/), version, 'rust/Cargo.lock');
   assert.ok(R.notesOf(fs.readFileSync(path.join(here, 'CHANGELOG.md'), 'utf-8'), version), `CHANGELOG.md has no "## ${version}" section`);
 });
 
