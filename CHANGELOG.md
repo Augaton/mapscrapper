@@ -3,7 +3,7 @@
 Each release is a `## <version>` section below: the release workflow publishes that section as the release notes
 (see *Releasing* in the README).
 
-## Unreleased
+## 3.1.0 - 2026-12-16
 
 ### Added
 - **Graphical interface.** `mapscraper --gui` opens it in the browser: map (recent ones, file browser), action, options, workshop details,
