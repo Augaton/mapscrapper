@@ -3,6 +3,10 @@
 Each release is a `## <version>` section below: the release workflow publishes that section as the release notes
 (see *Releasing* in the README).
 
+## 3.1.1 - 2026-12-16
+
+- GUI: calmer design, labels cleaned of the console's emoji
+
 ## 3.1.0 - 2026-12-16
 
 ### Added
