@@ -39,7 +39,7 @@ const DRIVES: &str = ":drives";
 
 /// The texts of the page: keys of the message catalogs.
 const LABELS: &[&str] = &[
-    "ask.compressBsp", "ask.gma", "ask.incremental", "ask.materials", "ask.models", "ask.optimize", "ask.others", "ask.sounds", "game.invalid", "gui.browse", "gui.busy", "gui.closed", "gui.extractNow", "gui.game", "gui.map",
+    "ask.compressBsp", "ask.gma", "ask.incremental", "ask.materials", "ask.models", "ask.optimize", "ask.others", "ask.sounds", "game.invalid", "gui.browse", "gui.busy", "gui.closed", "gui.done", "gui.extractNow", "gui.failed", "gui.folders", "gui.game", "gui.map",
     "gui.nothing", "gui.noToken", "gui.openFolder", "gui.openReport", "gui.options", "gui.out", "gui.quit", "gui.running", "gui.start", "gui.up", "map.choose", "menu.analyse", "menu.analyse.hint", "menu.extract",
     "menu.extract.hint", "menu.publish", "menu.publish.hint", "menu.title", "menu.update", "menu.update.hint", "pub.description", "pub.icon", "pub.tags", "pub.title",
 ];
