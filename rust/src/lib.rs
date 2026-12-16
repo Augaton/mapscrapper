@@ -25,3 +25,4 @@ pub mod scraper_util;
 pub mod report;
 pub mod cli;
 pub mod cli_run;
+pub mod gui;

@@ -49,15 +49,30 @@ published. Whatever it cannot find is reported together with **who uses it**, do
    Windows also has `MapScraper-Setup.exe`, an installer that needs no administrator rights: it installs into
    `%LOCALAPPDATA%\Programs\MapScraper`, adds the Start menu entry (and, if you tick them, a Desktop shortcut and the right-click
    entry) and an *Installed apps* entry to uninstall. Your settings are kept on uninstall.
-2. **Windows:** put the exe in a dedicated folder and double-click it, or **drag a `.vmf` / `.bsp` onto it**. Settings can also add
+2. **Windows:** double-click the exe (or the Start menu entry of the installer): the [graphical interface](#graphical-interface) opens in
+   your browser. To use the console instead, start it from a terminal, or **drag a `.vmf` / `.bsp` onto the exe**. Settings can also add
    an *Extract with MapScraper* entry to the right-click menu of those files.
-   **Linux:** `tar -xzf mapscraper-linux-x64.tar.gz`, then `./mapscraper` (or `./mapscraper map.vmf --dry-run`).
-3. **Pick what you want** from the menu. The interface is in English or French depending on the system (`--lang en|fr`),
+   **Linux:** `tar -xzf mapscraper-linux-x64.tar.gz`, then `./mapscraper --gui` for the interface, `./mapscraper` for the console menu
+   (or `./mapscraper map.vmf --dry-run`).
+3. **Pick what you want** in the interface or the menu. It is in English or French depending on the system (`--lang en|fr`),
    and the Garry's Mod folder is found through Steam, then remembered (`--game <dir>` to give it).
 
 From source (a stable [Rust toolchain](https://rustup.rs), Windows or Linux): `cargo run --release --manifest-path rust/Cargo.toml -- map.vmf`. On Linux the settings live in
 `~/.config/MapScraper/config.json` and the workshop cache in `~/.cache/MapScraper` (`XDG_CONFIG_HOME` / `XDG_CACHE_HOME` are honoured).
 The Explorer right-click menu, and `--compress-bsp` (it needs the Windows tool `bspzipplusplus.exe`), are Windows-only.
+
+## Graphical interface
+
+`mapscraper --gui` (and a double-click on the exe under Windows, where the console window closes by itself) opens a page in your
+browser: the map (the ones you used last, a file browser, or a pasted path), what to do (analyse, extract, publish, update) with
+every option behind it, the workshop title / description / tags / icon, the game and output folders, then a live log and, at the
+end, buttons for the report and the output folder. It runs exactly the code of the console, so the files, the reports and what is
+remembered in `config.json` are the same. Watch mode, the optimiser on a folder and the settings stay in the console menu.
+
+It is a small server that only listens on `127.0.0.1` (see *Security and privacy*), not a website: nothing leaves your machine.
+Quit with the button, or close the tab: the program ends by itself after three minutes without the page. If the browser does not
+open, the address to open is printed in the terminal. A double-click puts the results in `MapScraper` in your user folder
+instead of next to the program (the *Output folder* field chooses another).
 
 ## Walkthrough
 
@@ -118,6 +133,7 @@ Every on/off option has a `--no-<option>` form. `mapscraper --help` prints the s
 | `--out <dir>` | output folder (default `./<mapname>`) |
 | `--all` \| `--materials --models --sounds --publish` | what to extract (default: everything) |
 | `--dry-run` | analyse and write the reports only, copy nothing |
+| `--gui` | open the graphical interface in the browser (with `--lang`, `--game` and a map, nothing else) |
 | `--incremental` | keep the output folder: copy only new / changed files, delete the ones the map no longer needs |
 | `--watch` | stay open and re-extract incrementally every time the VMF / BSP changes (never builds a `.gma`: refused together with `--gma`) |
 | `--all-skins` | copy the materials of every model skin (default: only the skins the map uses) |
@@ -279,6 +295,10 @@ MapScraper reads files it did not write (maps, models, particle files, workshop 
 - **Text from a map is sanitised.** Control characters (terminal escape sequences) are removed before they reach the console or
   the reports, and everything written in the HTML report is escaped. The report also carries a Content-Security-Policy: only its
   own script can run, and it loads nothing from the network.
+- **The interface is local and closed.** Its server listens on `127.0.0.1` only, on a free port. Every request of the page carries
+  a random token that only the opened address holds (after the `#`, so it is never sent), the `Host` and `Origin` headers must be
+  its own (another website, or a rebound DNS name, cannot drive it), the page carries a Content-Security-Policy, and the files it
+  can open are the report and the output folder of the last run, never a path it sends.
 - **Windows programs are called by absolute path** (`reg.exe`, `explorer.exe`), so a file planted next to a map cannot be run
   in their place.
 - **Your files are protected.** The output folder is only cleared if it contains nothing but what MapScraper creates, and files

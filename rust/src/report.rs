@@ -648,6 +648,10 @@ pub fn html_report(r: &Summary, e: &Extras) -> String {
 pub fn write_reports(r: &Summary, e: &Extras) -> Result<Reports, String> {
     let txt = PathBuf::from(format!("{}_report.txt", r.output_dir));
     let html = PathBuf::from(format!("{}_report.html", r.output_dir));
+    // the folder of the output exists once something was copied: an analysis into a new folder still has a place for its reports
+    if let Some(dir) = txt.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir).map_err(|x| format!("{}: {x}", dir.display()))?;
+    }
     std::fs::write(&txt, text_report(r, e)).map_err(|x| format!("{}: {x}", txt.display()))?;
     std::fs::write(&html, html_report(r, e)).map_err(|x| format!("{}: {x}", html.display()))?;
     Ok(Reports { txt, html })

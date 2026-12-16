@@ -3,6 +3,17 @@
 Each release is a `## <version>` section below: the release workflow publishes that section as the release notes
 (see *Releasing* in the README).
 
+## Unreleased
+
+### Added
+- **Graphical interface.** `mapscraper --gui` opens it in the browser: map (recent ones, file browser), action, options, workshop details,
+  game and output folders, live log, buttons for the report and the output folder. It runs the code of the console, so the results and
+  the remembered settings are the same. A double-click on the exe under Windows opens it (the console window closes), and so do the
+  shortcuts and the *Launch MapScraper* step of the installer. Started with an argument or from a terminal, the program stays a console tool.
+
+### Fixed
+- An analysis (`--dry-run`) with an `--out` folder that does not exist yet failed with "No such file or directory" when writing the reports.
+
 ## 3.0.0 - 2026-12-15
 
 ### Changed

@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MapScraper</title>
+<style nonce="__NONCE__">
+:root {
+  color-scheme: light dark;
+  --bg: #f4f5f7; --card: #ffffff; --fg: #1b1f24; --muted: #596270; --line: #d5dae1;
+  --accent: #0f766e; --on-accent: #ffffff; --danger: #b42318; --code: #eceff3;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #12151a; --card: #1b2027; --fg: #e8eaed; --muted: #9ba5b1; --line: #2c333c;
+    --accent: #2dd4bf; --on-accent: #06201d; --danger: #f97066; --code: #0f1217;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+header, main { max-width: 820px; margin: 0 auto; padding: 0 20px; }
+header { display: flex; align-items: center; gap: 12px; padding-top: 20px; padding-bottom: 8px; }
+header h1 { font-size: 1.4rem; margin: 0; }
+header .ver { color: var(--muted); font-size: .9rem; }
+header .spacer { flex: 1; }
+section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; margin: 14px 0; }
+h2 { font-size: 1rem; margin: 0 0 10px; }
+label { display: block; font-weight: 600; margin-bottom: 4px; }
+.hint { color: var(--muted); font-size: .9rem; margin: 2px 0 0; }
+input[type="text"], textarea { width: 100%; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; }
+textarea { resize: vertical; min-height: 64px; }
+.row { display: flex; gap: 8px; align-items: center; }
+.row > input { flex: 1; }
+button { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px; min-height: 40px; cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled { opacity: .55; cursor: not-allowed; }
+button.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 700; padding: 10px 28px; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+ul { list-style: none; margin: 8px 0 0; padding: 0; }
+li > button.item { display: flex; width: 100%; justify-content: space-between; gap: 12px; text-align: left; border-color: transparent; background: transparent; }
+li > button.item:hover { background: var(--bg); }
+li > button.item span { color: var(--muted); font-size: .9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#entries { max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+#cwd { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; color: var(--muted); }
+.presets { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; border: 0; padding: 0; margin: 0 0 12px; }
+.preset { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; cursor: pointer; font-weight: 400; margin: 0; }
+.preset:has(input:checked) { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.preset b { display: block; }
+.preset small { color: var(--muted); }
+.checks { display: grid; gap: 6px; border: 0; padding: 0; margin: 0; }
+.checks label { font-weight: 400; margin: 0; display: flex; gap: 8px; align-items: flex-start; }
+.checks input { margin-top: 5px; }
+.grid { display: grid; gap: 12px; }
+.msg { margin: 8px 0 0; min-height: 1.4em; color: var(--muted); }
+.msg.error, #error { color: var(--danger); font-weight: 600; }
+progress { width: 100%; height: 14px; accent-color: var(--accent); }
+pre { background: var(--code); border-radius: 8px; padding: 12px; margin: 10px 0 0; max-height: 360px; overflow: auto; white-space: pre-wrap; word-break: break-word; font: .85rem/1.45 ui-monospace, SFMono-Regular, Consolas, monospace; }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+[hidden] { display: none !important; }
+main { padding-bottom: 40px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>MapScraper</h1>
+  <span class="ver" id="ver"></span>
+  <span class="spacer"></span>
+  <button id="quit" type="button" data-t="gui.quit"></button>
+</header>
+<main>
+  <noscript><p>JavaScript is required.</p></noscript>
+  <p id="fatal" class="msg error" role="alert" hidden></p>
+
+  <section id="s-map" aria-labelledby="h-map">
+    <h2 id="h-map" data-t="map.choose"></h2>
+    <label for="map" data-t="gui.map"></label>
+    <div class="row">
+      <input id="map" type="text" autocomplete="off" spellcheck="false">
+      <button id="browse" type="button" data-t="gui.browse" aria-expanded="false" aria-controls="browser"></button>
+    </div>
+    <p id="map-msg" class="msg" role="status"></p>
+    <ul id="recent"></ul>
+    <div id="browser" hidden>
+      <div class="row">
+        <button id="up" type="button" data-t="gui.up"></button>
+        <span id="cwd"></span>
+      </div>
+      <ul id="entries"></ul>
+    </div>
+  </section>
+
+  <section id="s-do" aria-labelledby="h-do">
+    <h2 id="h-do" data-t="menu.title"></h2>
+    <fieldset class="presets" id="presets" aria-labelledby="h-do">
+      <label class="preset"><input type="radio" name="preset" value="analyse"> <b data-t="menu.analyse"></b><small data-t="menu.analyse.hint"></small></label>
+      <label class="preset"><input type="radio" name="preset" value="extract" checked> <b data-t="menu.extract"></b><small data-t="menu.extract.hint"></small></label>
+      <label class="preset"><input type="radio" name="preset" value="publish"> <b data-t="menu.publish"></b><small data-t="menu.publish.hint"></small></label>
+      <label class="preset"><input type="radio" name="preset" value="update"> <b data-t="menu.update"></b><small data-t="menu.update.hint"></small></label>
+    </fieldset>
+    <h2 id="h-opt" data-t="gui.options"></h2>
+    <fieldset class="checks" id="checks" aria-labelledby="h-opt">
+      <label><input type="checkbox" id="c-materials"> <span data-t="ask.materials"></span></label>
+      <label><input type="checkbox" id="c-models"> <span data-t="ask.models"></span></label>
+      <label><input type="checkbox" id="c-sounds"> <span data-t="ask.sounds"></span></label>
+      <label><input type="checkbox" id="c-others"> <span data-t="ask.others"></span></label>
+      <label><input type="checkbox" id="c-optimize"> <span data-t="ask.optimize"></span></label>
+      <label><input type="checkbox" id="c-compressBsp"> <span data-t="ask.compressBsp"></span></label>
+      <label><input type="checkbox" id="c-gma"> <span data-t="ask.gma"></span></label>
+      <label><input type="checkbox" id="c-incremental"> <span data-t="ask.incremental"></span></label>
+    </fieldset>
+  </section>
+
+  <section id="s-publish" class="grid" hidden>
+    <div><label for="p-title" data-t="pub.title"></label><input id="p-title" type="text" autocomplete="off"></div>
+    <div><label for="p-description" data-t="pub.description"></label><textarea id="p-description"></textarea></div>
+    <div><label for="p-tags" data-t="pub.tags"></label><input id="p-tags" type="text" autocomplete="off"></div>
+    <div><label for="p-icon" data-t="pub.icon"></label><input id="p-icon" type="text" autocomplete="off" spellcheck="false"></div>
+  </section>
+
+  <section id="s-where" class="grid">
+    <div><label for="game" data-t="gui.game"></label><input id="game" type="text" autocomplete="off" spellcheck="false"></div>
+    <div><label for="out" data-t="gui.out"></label><input id="out" type="text" autocomplete="off" spellcheck="false"></div>
+  </section>
+
+  <p><button id="start" class="primary" type="button" data-t="gui.start"></button></p>
+  <p id="error" class="msg" role="alert"></p>
+
+  <section id="s-run" aria-labelledby="h-run" hidden>
+    <h2 id="h-run" data-t="gui.running"></h2>
+    <p id="phase" class="msg" role="status"></p>
+    <progress id="bar" max="100"></progress>
+    <pre id="log" tabindex="0"></pre>
+    <div class="actions" id="result" hidden>
+      <button id="open-report" type="button" data-t="gui.openReport"></button>
+      <button id="open-folder" type="button" data-t="gui.openFolder"></button>
+      <button id="extract-now" type="button" class="primary" data-t="gui.extractNow"></button>
+    </div>
+  </section>
+</main>
+<script nonce="__NONCE__">
+(() => {
+  'use strict';
+  const token = location.hash.slice(1);
+  const $ = (id) => document.getElementById(id);
+  const CHECKS = ['materials', 'models', 'sounds', 'others', 'optimize', 'compressBsp', 'gma', 'incremental'];
+  let T = {};
+  let S = null;
+  let timer = null;
+
+  async function api(path, body) {
+    const r = await fetch(path, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: { 'X-Token': token, 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || r.statusText);
+    return j;
+  }
+
+  function gone() {
+    clearInterval(timer);
+    document.body.replaceChildren();
+    const p = document.createElement('p');
+    p.style.padding = '20px';
+    p.textContent = T['gui.closed'] || 'MapScraper is closed.';
+    document.body.append(p);
+  }
+
+  function texts() {
+    for (const e of document.querySelectorAll('[data-t]')) e.textContent = T[e.dataset.t] || e.dataset.t;
+  }
+
+  function fatal(msg) {
+    const f = $('fatal');
+    f.textContent = msg;
+    f.hidden = false;
+  }
+
+  function item(main, side, onclick) {
+    const li = document.createElement('li');
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'item';
+    const a = document.createElement('strong');
+    a.textContent = main;
+    const s = document.createElement('span');
+    s.textContent = side;
+    b.append(a, s);
+    b.addEventListener('click', onclick);
+    li.append(b);
+    return li;
+  }
+
+  // ----- map -----
+  let mapTimer = null;
+  async function checkMap() {
+    const path = $('map').value.trim();
+    const msg = $('map-msg');
+    msg.className = 'msg';
+    if (!path) { msg.textContent = ''; return; }
+    try {
+      const r = await api('/api/map', { path });
+      if (r.error) { msg.textContent = r.error; msg.className = 'msg error'; return; }
+      msg.textContent = '';
+      $('p-title').placeholder = r.key;
+      const known = r.publish;
+      if (known.title) $('p-title').value = known.title;
+      if (known.description) $('p-description').value = known.description;
+      if (known.icon) $('p-icon').value = known.icon;
+    } catch (e) { if (e instanceof TypeError) gone(); }
+  }
+  function selectMap(path) {
+    $('map').value = path;
+    $('browser').hidden = true;
+    $('browse').setAttribute('aria-expanded', 'false');
+    checkMap();
+  }
+  $('map').addEventListener('input', () => { clearTimeout(mapTimer); mapTimer = setTimeout(checkMap, 300); });
+
+  // ----- file browser -----
+  let up = null;
+  async function loadDir(dir) {
+    try {
+      const r = await api('/api/ls', { dir });
+      $('cwd').textContent = r.dir;
+      $('cwd').title = r.dir;
+      up = r.up;
+      $('up').disabled = up === null;
+      const list = $('entries');
+      list.replaceChildren(...r.entries.map((e) => item((e.dir ? '\u{1F4C1} ' : '\u{1F5FA}️ ') + e.name, '', () => (e.dir ? loadDir(e.path) : selectMap(e.path)))));
+      if (r.error) { const li = document.createElement('li'); li.className = 'msg error'; li.textContent = r.error; list.prepend(li); }
+    } catch (e) { if (e instanceof TypeError) gone(); }
+  }
+  $('browse').addEventListener('click', () => {
+    const b = $('browser');
+    b.hidden = !b.hidden;
+    $('browse').setAttribute('aria-expanded', String(!b.hidden));
+    if (!b.hidden) {
+      const m = $('map').value.trim();
+      const cut = Math.max(m.lastIndexOf('/'), m.lastIndexOf('\\'));
+      loadDir(cut > 0 ? m.slice(0, cut) : '');
+    }
+  });
+  $('up').addEventListener('click', () => { if (up !== null) loadDir(up); });
+
+  // ----- presets -----
+  function preset() { return document.querySelector('input[name="preset"]:checked').value; }
+  function applyPreset() {
+    const p = S.presets[preset()];
+    for (const k of ['materials', 'models', 'sounds', 'others']) $('c-' + k).checked = true;
+    for (const k of ['optimize', 'compressBsp', 'gma', 'incremental']) $('c-' + k).checked = p[k];
+    refresh();
+  }
+  function refresh() {
+    const analyse = preset() === 'analyse';
+    for (const k of CHECKS) $('c-' + k).disabled = analyse;
+    $('s-publish').hidden = analyse || !$('c-gma').checked;
+  }
+  for (const r of document.querySelectorAll('input[name="preset"]')) r.addEventListener('change', applyPreset);
+  for (const k of CHECKS) $('c-' + k).addEventListener('change', refresh);
+
+  // ----- run -----
+  function form() {
+    const f = { map: $('map').value.trim(), game: $('game').value.trim(), out: $('out').value.trim(), dryRun: preset() === 'analyse' };
+    for (const k of CHECKS) f[k] = $('c-' + k).checked;
+    f.title = $('p-title').value;
+    f.description = $('p-description').value;
+    f.tags = $('p-tags').value;
+    f.icon = $('p-icon').value;
+    return f;
+  }
+
+  async function start(over) {
+    $('error').textContent = '';
+    const f = Object.assign(form(), over || {});
+    try {
+      await api('/api/run', f);
+    } catch (e) {
+      if (e instanceof TypeError) return gone();
+      $('error').textContent = e.message;
+      return;
+    }
+    $('s-run').hidden = false;
+    $('result').hidden = true;
+    $('log').textContent = '';
+    $('bar').removeAttribute('value');
+    $('s-run').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    schedule(700);
+  }
+
+  function progressOf(log) {
+    const lines = log.split('\n');
+    let phase = '', pct = null;
+    for (let i = lines.length - 1; i >= 0; i--) {
+      const l = lines[i];
+      if (l.startsWith('- ')) { phase = l.slice(2); break; }
+      const m = pct === null && /^\s+(\d+)%/.exec(l);
+      if (m) pct = Number(m[1]);
+    }
+    return { phase, pct };
+  }
+
+  async function tick() {
+    let j;
+    try { j = await api('/api/job'); } catch (e) { if (e instanceof TypeError) gone(); return; }
+    const log = $('log');
+    const stick = log.scrollTop + log.clientHeight >= log.scrollHeight - 40;
+    if (log.textContent !== j.log) log.textContent = j.log;
+    if (stick) log.scrollTop = log.scrollHeight;
+    $('start').disabled = j.running;
+    if (j.running) {
+      $('s-run').hidden = false;
+      const { phase, pct } = progressOf(j.log);
+      $('phase').textContent = phase;
+      if (pct === null) $('bar').removeAttribute('value'); else $('bar').value = pct;
+      schedule(700);
+      return;
+    }
+    $('phase').textContent = '';
+    if (j.error) { $('error').textContent = j.error; $('bar').value = 0; schedule(20000); return; }
+    if (j.outcome) {
+      $('bar').value = 100;
+      $('result').hidden = false;
+      $('open-folder').hidden = j.outcome.dryRun;
+      $('extract-now').hidden = !j.outcome.dryRun;
+    }
+    schedule(20000); // also what tells the program the page is still there
+  }
+  function schedule(ms) { clearTimeout(timer); timer = setTimeout(tick, ms); }
+
+  $('start').addEventListener('click', () => start());
+  $('extract-now').addEventListener('click', () => {
+    document.querySelector('input[name="preset"][value="extract"]').checked = true;
+    applyPreset();
+    start({ dryRun: false });
+  });
+  $('open-report').addEventListener('click', () => api('/api/open', { what: 'report' }).catch(() => {}));
+  $('open-folder').addEventListener('click', () => api('/api/open', { what: 'folder' }).catch(() => {}));
+  $('quit').addEventListener('click', async () => { try { await api('/api/quit', {}); } catch (e) { /* closing anyway */ } gone(); });
+
+  // ----- start -----
+  async function init() {
+    if (!token) { fatal('MapScraper: open the link given by the program (--gui).'); return; }
+    try { S = await api('/api/state'); } catch (e) { fatal(String(e.message || e)); return; }
+    T = S.t;
+    document.documentElement.lang = S.lang;
+    texts();
+    $('ver').textContent = 'v' + S.version;
+    $('game').value = S.game;
+    $('p-tags').value = S.tags.join(', ');
+    $('out').placeholder = S.cwd;
+    $('recent').replaceChildren(...S.recent.map((m) => item(m.name, m.dir + ' · ' + m.ago, () => selectMap(m.file))));
+    const first = S.initial || (S.recent[0] && S.recent[0].file) || '';
+    if (first) selectMap(first);
+    applyPreset();
+    tick();
+  }
+  init();
+})();
+</script>
+</body>
+</html>

@@ -67,11 +67,22 @@ pub struct GmaInfo {
 }
 
 /// The answers of the publication questions.
-struct PublishInfo {
-    title: String,
-    description: String,
-    icon: String,
-    tags: Vec<String>,
+pub(crate) struct PublishInfo {
+    pub title: String,
+    pub description: String,
+    pub icon: String,
+    pub tags: Vec<String>,
+}
+
+/// What config.json remembers of the workshop details of a map ("publish", per map key).
+pub(crate) fn known_publish(cfg: &Obj, key: &str) -> Obj {
+    match cfg.get("publish") {
+        Some(J::Obj(p)) => match p.iter().find(|(k, _)| k == key) {
+            Some((_, J::Obj(k))) => Obj(k.clone()),
+            _ => Obj::default(),
+        },
+        _ => Obj::default(),
+    }
 }
 
 pub struct RunResult {
@@ -115,19 +126,19 @@ fn clock_now(lang: &str) -> String {
     }
 }
 
-fn valid_map(t: T) -> impl Fn(&str) -> Option<String> {
+pub(crate) fn valid_map(t: T) -> impl Fn(&str) -> Option<String> {
     move |p| if (p.to_lowercase().ends_with(".vmf") || p.to_lowercase().ends_with(".bsp")) && Path::new(p).exists() { None } else { Some(t.t("map.invalid", &[])) }
 }
 
-fn valid_game(t: T) -> impl Fn(&str) -> Option<String> {
+pub(crate) fn valid_game(t: T) -> impl Fn(&str) -> Option<String> {
     move |p| if !p.is_empty() && Path::new(p).join("materials").exists() { None } else { Some(t.t("game.invalid", &[])) }
 }
 
-fn is_bsp(p: &str) -> bool {
+pub(crate) fn is_bsp(p: &str) -> bool {
     p.len() >= 4 && p.as_bytes()[p.len() - 4..].eq_ignore_ascii_case(b".bsp")
 }
 
-fn ago(ms: f64, t: &T) -> String {
+pub(crate) fn ago(ms: f64, t: &T) -> String {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64() * 1000.0);
     let min = ((now - ms) / 60000.0 + 0.5).floor().max(1.0);
     if min < 60.0 {
@@ -139,7 +150,7 @@ fn ago(ms: f64, t: &T) -> String {
     }
 }
 
-fn arr(l: &[String]) -> J {
+pub(crate) fn arr(l: &[String]) -> J {
     J::Arr(l.iter().map(|s| J::from(s.as_str())).collect())
 }
 
@@ -166,7 +177,7 @@ impl Cli {
         self.fmt.bytes(n as f64)
     }
 
-    fn save(&self) {
+    pub(crate) fn save(&self) {
         save_config(&self.cfg, &self.config_file);
     }
 
@@ -634,13 +645,7 @@ impl Cli {
     fn ask_publish_info(&mut self, job: &Job) -> Result<PublishInfo, String> {
         let (t, c) = (self.t, self.ui.colors);
         let key = map_key(job.vmf.as_deref().or(job.bsp.as_deref()).unwrap_or(""));
-        let known = match self.cfg.get("publish") {
-            Some(J::Obj(p)) => match p.iter().find(|(k, _)| *k == key) {
-                Some((_, J::Obj(k))) => Obj(k.clone()),
-                _ => Obj::default(),
-            },
-            _ => Obj::default(),
-        };
+        let known = known_publish(&self.cfg, &key);
         let kstr = |k: &str| known.str(k).unwrap_or("").to_string();
         let none = |v: String| if v == "-" { String::new() } else { v };
         let title = self.ui.ask_default(&t.t("pub.title", &[]), &if kstr("title").is_empty() { key.clone() } else { kstr("title") }, &t);
@@ -665,17 +670,23 @@ impl Cli {
         if !icon.is_empty() {
             icon = lossy(&resolve(&icon));
         }
-        let mut publish = match self.cfg.get("publish") {
+        let info = PublishInfo { title, description, icon, tags };
+        self.store_publish_info(&key, &info);
+        Ok(info)
+    }
+
+    /// Remembers the workshop details of a map (config.json "publish", per map) and its tags as the new default.
+    pub(crate) fn store_publish_info(&mut self, key: &str, info: &PublishInfo) {
+        let mut store = match self.cfg.get("publish") {
             Some(J::Obj(p)) => Obj(p.clone()),
             _ => Obj::default(),
         };
-        publish.set(&key, J::obj([("title", title.as_str().into()), ("description", description.as_str().into()), ("icon", icon.as_str().into())]));
-        self.cfg.set("publish", publish.to_j());
+        store.set(key, J::obj([("title", info.title.as_str().into()), ("description", info.description.as_str().into()), ("icon", info.icon.as_str().into())]));
+        self.cfg.set("publish", store.to_j());
         let mut d = merged_defaults(&self.cfg);
-        d.set("tags", arr(&tags));
+        d.set("tags", arr(&info.tags));
         self.cfg.set("defaults", d.to_j());
         self.save();
-        Ok(PublishInfo { title, description, icon, tags })
     }
 
     fn toggle_context_menu(&self, install: bool) -> bool {
@@ -1078,6 +1089,9 @@ pub fn run_cli(argv: Vec<String>) -> i32 {
     let (cfg, broken) = read_config(&config_file);
     let args = parse_args(&argv);
     let lang = pick_lang(&args, &cfg);
+    if crate::gui::wanted(&args, argv.is_empty()) && args.errors.is_empty() {
+        return crate::gui::run(&args, config_file, lang);
+    }
     let mut cli = Cli::new(Ui::stdio(), &argv, config_file, cfg, lang);
     if let Err(e) = cli.main_flow(broken) {
         // the language is picked again, from the config as it is on disk now

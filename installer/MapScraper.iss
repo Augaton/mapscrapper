@@ -39,13 +39,13 @@ french.ContextMenu=Ajouter « Extract with MapScraper » au menu clic droit des 
 Source: "..\dist\MapScraper.exe"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\MapScraper"; Filename: "{app}\MapScraper.exe"
-Name: "{autodesktop}\MapScraper"; Filename: "{app}\MapScraper.exe"; Tasks: desktopicon
+Name: "{autoprograms}\MapScraper"; Filename: "{app}\MapScraper.exe"; Parameters: "--gui"
+Name: "{autodesktop}\MapScraper"; Filename: "{app}\MapScraper.exe"; Parameters: "--gui"; Tasks: desktopicon
 
 [Run]
 ; The program writes its own Explorer keys (src/winshell.js), so the entry always matches its language and path.
 Filename: "{app}\MapScraper.exe"; Parameters: "--install-context-menu"; Flags: runhidden; Tasks: contextmenu
-Filename: "{app}\MapScraper.exe"; Description: "{cm:LaunchProgram,MapScraper}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\MapScraper.exe"; Parameters: "--gui"; Description: "{cm:LaunchProgram,MapScraper}"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
 Filename: "{app}\MapScraper.exe"; Parameters: "--uninstall-context-menu"; Flags: runhidden; RunOnceId: "ContextMenu"

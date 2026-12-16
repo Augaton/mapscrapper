@@ -33,8 +33,8 @@ pub const FLAG_OF: [(&str, &str); 10] = [
 ];
 const VALUE_OPTS: [&str; 16] = ["game", "vmf", "bsp", "out", "max-texture", "optimize", "gma-from", "threads", "exclude-workshop", "split-mb", "title", "description", "icon", "json", "tags", "lang"];
 /// Every other --flag is refused: a typo (--dryrun, --optimise-textures) must never run a different job than asked.
-const BOOL_FLAGS: [&str; 15] = [
-    "help", "h", "all", "materials", "models", "sounds", "publish", "dry-run", "watch", "strict", "yes", "no-wait", "save-defaults", "install-context-menu", "uninstall-context-menu",
+const BOOL_FLAGS: [&str; 16] = [
+    "help", "h", "all", "materials", "models", "sounds", "publish", "dry-run", "watch", "strict", "yes", "no-wait", "save-defaults", "install-context-menu", "uninstall-context-menu", "gui",
 ];
 pub const PRESETS: [&str; 6] = ["analyse", "extract", "publish", "update", "watch", "custom"];
 
