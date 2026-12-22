@@ -3,6 +3,11 @@
 Each release is a `## <version>` section below: the release workflow publishes that section as the release notes
 (see *Releasing* in the README).
 
+## 3.1.2 - 2026-12-22
+
+- chore(deps): Bump sha2 from 0.10.9 to 0.11.3 in /rust
+- chore(ci): bump actions/checkout from 4.4.0 to 7.0.1
+
 ## 3.1.1 - 2026-12-16
 
 - GUI: calmer design, labels cleaned of the console's emoji
