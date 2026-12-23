@@ -3,7 +3,7 @@
 Each release is a `## <version>` section below: the release workflow publishes that section as the release notes
 (see *Releasing* in the README).
 
-## Unreleased
+## 3.3.0 - 2026-12-23
 
 ### Changed
 - Graphical interface, redesigned. The accent is the green of the logo (it was an orange unrelated to it) and the logo is in the header. The four
