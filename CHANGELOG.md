@@ -3,7 +3,7 @@
 Each release is a `## <version>` section below: the release workflow publishes that section as the release notes
 (see *Releasing* in the README).
 
-## Unreleased
+## 3.2.0 - 2026-12-23
 
 ### Added
 - Graphical interface: the page shows the real progress of the copy, of the texture optimisation and of the `.gma` build (it used to show
