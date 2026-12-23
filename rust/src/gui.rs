@@ -10,7 +10,7 @@
 
 use crate::cli::*;
 use crate::cli_run::{ago, is_bsp, known_publish, valid_game, valid_map, Cli, Job, PublishInfo};
-use crate::i18n::T;
+use crate::i18n::{LANGS, T};
 use crate::publish::{self, VALID_TAGS};
 use crate::scraper::Extract;
 use crate::scraper_util::{basename, J};
@@ -39,8 +39,8 @@ const DRIVES: &str = ":drives";
 
 /// The texts of the page: keys of the message catalogs.
 const LABELS: &[&str] = &[
-    "ask.compressBsp", "ask.gma", "ask.incremental", "ask.materials", "ask.models", "ask.optimize", "ask.others", "ask.sounds", "game.invalid", "gui.browse", "gui.busy", "gui.closed", "gui.done", "gui.extractNow", "gui.failed", "gui.folders", "gui.game", "gui.map",
-    "gui.nothing", "gui.noToken", "gui.openFolder", "gui.openReport", "gui.options", "gui.out", "gui.quit", "gui.running", "gui.start", "gui.up", "map.choose", "menu.analyse", "menu.analyse.hint", "menu.extract",
+    "ask.compressBsp", "ask.gma", "ask.incremental", "ask.materials", "ask.models", "ask.optimize", "ask.others", "ask.sounds", "cli.latest", "cli.outdated", "game.invalid", "gui.browse", "gui.busy", "gui.closed", "gui.done", "gui.extractNow", "gui.failed", "gui.folders", "gui.game", "gui.map",
+    "gui.nothing", "gui.noToken", "gui.openFolder", "gui.openReport", "gui.options", "gui.out", "gui.quit", "gui.quitBusy", "gui.running", "gui.start", "gui.up", "map.choose", "menu.analyse", "menu.analyse.hint", "menu.extract",
     "menu.extract.hint", "menu.publish", "menu.publish.hint", "menu.title", "menu.update", "menu.update.hint", "pub.description", "pub.icon", "pub.tags", "pub.title",
 ];
 
@@ -92,13 +92,18 @@ struct JobState {
     log: Arc<Mutex<Vec<u8>>>,
     error: Option<String>,
     outcome: Option<Outcome>,
+    /// The step the job is in, and how far it is (0 to 100) when it knows.
+    phase: String,
+    pct: Option<u32>,
 }
 
 struct Shared {
     token: String,
     host: String,
     config_file: PathBuf,
-    lang: &'static str,
+    lang: Mutex<&'static str>,
+    /// The newest version published, once the check answered.
+    latest: Mutex<Option<String>>,
     /// The game folder found at the start ("" when none).
     game: String,
     /// The map given on the command line.
@@ -141,6 +146,12 @@ fn random_token() -> String {
 
 fn home() -> Option<PathBuf> {
     ["USERPROFILE", "HOME"].iter().find_map(|k| std::env::var_os(k).filter(|v| !v.is_empty())).map(PathBuf::from)
+}
+
+impl Shared {
+    fn lang(&self) -> &'static str {
+        self.lang.lock().map_or("en", |l| *l)
+    }
 }
 
 fn lossy(p: &Path) -> String {
@@ -286,6 +297,7 @@ fn handle(sh: &Arc<Shared>, req: &Req) -> Resp {
         ("POST", "/api/ls") => list_dir(sh, &req.json()),
         ("POST", "/api/run") => start_job(sh, &req.json()),
         ("POST", "/api/open") => open_result(sh, &req.json()),
+        ("POST", "/api/lang") => set_lang(sh, &req.json()),
         ("POST", "/api/quit") => {
             sh.stop.store(true, Ordering::SeqCst);
             json_resp(200, json!({}))
@@ -309,7 +321,7 @@ fn flag_of(v: &Value, key: &str) -> bool {
 /// Everything the page needs to draw itself.
 fn state(sh: &Arc<Shared>) -> Resp {
     let cfg = config(sh);
-    let t = T::new(sh.lang);
+    let t = T::new(sh.lang());
     let base = resolve_settings(&Args::default(), &cfg);
     let (px, valid) = (base.max_texture.to_string(), VALID_TAGS.join(", "));
     let cwd = lossy(&std::env::current_dir().unwrap_or_default());
@@ -329,7 +341,7 @@ fn state(sh: &Arc<Shared>) -> Resp {
         200,
         json!({
             "version": VERSION,
-            "lang": sh.lang,
+            "lang": sh.lang(),
             "t": texts,
             "game": sh.game,
             "initial": sh.initial,
@@ -344,12 +356,13 @@ fn state(sh: &Arc<Shared>) -> Resp {
 fn job_state(sh: &Arc<Shared>) -> Resp {
     let Ok(job) = sh.job.lock() else { return error_resp(500, "state") };
     let log = job.log.lock().map(|l| String::from_utf8_lossy(&l).into_owned()).unwrap_or_default();
-    json_resp(200, json!({ "running": job.running, "log": log, "error": job.error, "outcome": job.outcome.as_ref().map(|o| &o.json) }))
+    let update = sh.latest.lock().ok().and_then(|l| l.clone()).filter(|v| is_newer(v, VERSION)).map(|v| json!({ "version": v, "url": format!("https://github.com/{REPO}/releases/latest") }));
+    json_resp(200, json!({ "running": job.running, "phase": job.phase, "pct": job.pct, "log": log, "error": job.error, "outcome": job.outcome.as_ref().map(|o| &o.json), "update": update }))
 }
 
 /// Is this a map we can read, and what is remembered of its workshop details.
 fn map_info(sh: &Arc<Shared>, body: &Value) -> Resp {
-    let t = T::new(sh.lang);
+    let t = T::new(sh.lang());
     let path = str_of(body, "path");
     if let Some(e) = valid_map(t)(path) {
         return json_resp(200, json!({ "error": e }));
@@ -397,6 +410,18 @@ fn list_dir(sh: &Arc<Shared>, body: &Value) -> Resp {
     json_resp(200, json!({ "dir": lossy(&dir), "up": up, "entries": list, "error": failure }))
 }
 
+/// The language of the page and of the messages, remembered in config.json like the console's `--lang`.
+fn set_lang(sh: &Arc<Shared>, body: &Value) -> Resp {
+    let Some(lang) = LANGS.iter().find(|l| **l == str_of(body, "lang")).copied() else { return error_resp(400, "lang") };
+    let mut cfg = config(sh);
+    cfg.set("lang", J::from(lang));
+    save_config(&cfg, &sh.config_file);
+    if let Ok(mut l) = sh.lang.lock() {
+        *l = lang;
+    }
+    json_resp(200, json!({}))
+}
+
 /// What a run needs, checked before the thread starts so the page gets the reason right away.
 struct Prepared {
     job: Job,
@@ -407,7 +432,7 @@ struct Prepared {
 }
 
 fn prepare(sh: &Shared, body: &Value) -> Result<Prepared, String> {
-    let t = T::new(sh.lang);
+    let t = T::new(sh.lang());
     let cfg = config(sh);
     let map = str_of(body, "map");
     if let Some(e) = valid_map(t)(map) {
@@ -468,7 +493,7 @@ fn prepare(sh: &Shared, body: &Value) -> Result<Prepared, String> {
 }
 
 fn start_job(sh: &Arc<Shared>, body: &Value) -> Resp {
-    let t = T::new(sh.lang);
+    let t = T::new(sh.lang());
     let prep = match prepare(sh, body) {
         Ok(p) => p,
         Err(e) => return error_resp(400, &e),
@@ -481,6 +506,8 @@ fn start_job(sh: &Arc<Shared>, body: &Value) -> Resp {
         job.running = true;
         job.error = None;
         job.outcome = None;
+        job.phase.clear();
+        job.pct = None;
         if let Ok(mut l) = job.log.lock() {
             l.clear();
         }
@@ -501,13 +528,25 @@ fn start_job(sh: &Arc<Shared>, body: &Value) -> Resp {
 }
 
 /// The job: what the console does for the same answers, with its output in the log.
-fn run_job(sh: &Shared, prep: &Prepared, log: &Arc<Mutex<Vec<u8>>>) -> Result<Option<Outcome>, String> {
+fn run_job(sh: &Arc<Shared>, prep: &Prepared, log: &Arc<Mutex<Vec<u8>>>) -> Result<Option<Outcome>, String> {
     let ui = Ui::new(
         Box::new(std::io::empty()),
         Box::new(LogWriter(log.clone())),
         UiOptions { in_tty: false, out_tty: false, columns: Arc::new(|| Some(100)), colors: Colors { enabled: false } },
     );
-    let mut cli = Cli::new(ui, &[], sh.config_file.clone(), config(sh), sh.lang);
+    let mut cli = Cli::new(ui, &[], sh.config_file.clone(), config(sh), sh.lang());
+    let shared = sh.clone();
+    cli.progress = Some(Arc::new(move |phase, pct| {
+        if let Ok(mut job) = shared.job.lock() {
+            if let Some(p) = phase {
+                job.phase = p.to_string();
+                job.pct = None;
+            }
+            if pct.is_some() {
+                job.pct = pct;
+            }
+        }
+    }));
     if let Some(w) = &prep.warning {
         cli.ui.println(&format!("ℹ️  {w}"));
     }
@@ -555,7 +594,8 @@ impl Gui {
             token: random_token(),
             host,
             config_file,
-            lang,
+            lang: Mutex::new(lang),
+            latest: Mutex::new(None),
             game: found,
             initial: initial.to_string(),
             idle,
@@ -564,6 +604,25 @@ impl Gui {
             stop: AtomicBool::new(false),
         };
         Ok(Gui { listener, shared: Arc::new(shared) })
+    }
+
+    /// Remembers the newest published version (the page shows a notice when it is newer than this one).
+    pub fn announce(&self, latest: Option<String>) {
+        if let Ok(mut l) = self.shared.latest.lock() {
+            *l = latest;
+        }
+    }
+
+    /// The same single request as the console's update check, in the background.
+    pub fn check_updates(&self) {
+        let sh = self.shared.clone();
+        std::thread::spawn(move || {
+            if let Some(v) = check_version() {
+                if let Ok(mut l) = sh.latest.lock() {
+                    *l = Some(v);
+                }
+            }
+        });
     }
 
     /// The address to open: the token follows the `#`, which a browser never sends to a server.
@@ -634,6 +693,9 @@ pub fn run(args: &Args, config_file: PathBuf, lang: &'static str) -> i32 {
                 let _ = std::env::set_current_dir(dir);
             }
         }
+    }
+    if resolve_settings(args, &read_config(&gui.shared.config_file).0).check_updates {
+        gui.check_updates();
     }
     let opened = ui::open_path(&gui.url());
     if !alone || !opened {

@@ -23,6 +23,11 @@ struct Session {
 }
 
 fn session(idle: Duration) -> Session {
+    session_with(idle, None)
+}
+
+/// `announce`: the newest version the update check would have found.
+fn session_with(idle: Duration, announce: Option<&str>) -> Session {
     let tmp = Tmp::new("gui");
     let game = tmp.path().join("steamapps/common/GarrysMod/garrysmod");
     put(&game, "materials/ok/floor.vmt", "\"LightmappedGeneric\"\n{\n\t\"$basetexture\" \"ok/floor\"\n}\n");
@@ -31,6 +36,7 @@ fn session(idle: Duration) -> Session {
     let vmf = put(tmp.path(), "src/climap.vmf", world);
     let config = tmp.path().join("cfg/config.json");
     let gui = Gui::bind(config.clone(), "en", Some(&game.to_string_lossy()), "", idle).unwrap();
+    gui.announce(announce.map(str::to_string));
     let (host, token) = (gui.host().to_string(), gui.token().to_string());
     let server = Some(std::thread::spawn(move || gui.serve()));
     Session { tmp, game, vmf, config, host, token, server }
@@ -159,6 +165,7 @@ fn an_analysis_then_an_extraction_then_a_gma_run_like_the_console() {
     let job = s.finished();
     assert_eq!(job["error"], Value::Null, "{job}");
     assert!(job["log"].as_str().unwrap().contains("Analysis completed"), "{}", job["log"]);
+    assert!(!job["phase"].as_str().unwrap().is_empty(), "the page is told the last step: {job}");
     assert_eq!((job["outcome"]["dryRun"].clone(), job["outcome"]["missing"].clone(), job["outcome"]["mapname"].clone()), (json!(true), json!(1), json!("climap")));
     assert!(!s.tmp.path().join("out/climap/materials").exists(), "an analysis copies nothing");
 
@@ -215,4 +222,34 @@ fn the_program_ends_by_itself_when_the_page_is_gone() {
         std::thread::sleep(Duration::from_millis(50));
     }
     s.server.take().unwrap().join().unwrap();
+}
+
+#[test]
+fn the_language_can_be_switched_and_is_remembered() {
+    let mut s = session(Duration::from_secs(600));
+    assert_eq!(s.api("POST", "/api/lang", json!({ "lang": "de" })).0, 400, "only the languages the program has");
+    assert_eq!(s.api("POST", "/api/lang", json!({ "lang": "fr" })).0, 200);
+    let (_, state) = s.api("GET", "/api/state", json!(null));
+    assert_eq!((state["lang"].clone(), state["t"]["gui.start"].clone()), (json!("fr"), json!("Lancer")));
+    let saved: Value = serde_json::from_str(&std::fs::read_to_string(&s.config).unwrap()).unwrap();
+    assert_eq!(saved["lang"], "fr", "the console starts in it too");
+    // the messages of a run follow
+    let (status, _) = s.api("POST", "/api/run", s.form(json!({ "dryRun": true })));
+    assert_eq!(status, 202);
+    let job = s.finished();
+    assert!(job["log"].as_str().unwrap().contains("Analyse terminée"), "{}", job["log"]);
+    s.quit();
+}
+
+#[test]
+fn a_newer_version_is_announced_and_an_older_one_is_not() {
+    let mut newer = session_with(Duration::from_secs(600), Some("99.0.0"));
+    let (_, job) = newer.api("GET", "/api/job", json!(null));
+    assert_eq!(job["update"]["version"], "99.0.0");
+    assert!(job["update"]["url"].as_str().unwrap().starts_with("https://github.com/"));
+    newer.quit();
+    let mut older = session_with(Duration::from_secs(600), Some("0.0.1"));
+    let (_, job) = older.api("GET", "/api/job", json!(null));
+    assert_eq!(job["update"], Value::Null);
+    older.quit();
 }

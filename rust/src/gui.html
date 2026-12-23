@@ -25,6 +25,11 @@ header { display: flex; align-items: center; gap: 12px; padding-top: 18px; paddi
 h1 { font-size: 1.15rem; font-weight: 700; letter-spacing: -.01em; margin: 0; }
 .ver { color: var(--muted); font-size: .85rem; font-family: var(--mono); }
 .spacer { flex: 1; }
+.lang { display: flex; }
+.lang button { min-width: 44px; padding: 0 10px; border-radius: 0; font-size: .85rem; }
+.lang button[aria-pressed="true"] { color: var(--ink); font-weight: 700; box-shadow: inset 0 -2px 0 var(--accent); }
+.update { margin: 0 0 18px; padding: 10px 14px; border: 1px solid var(--accent); border-radius: var(--r); font-size: .9rem; }
+.update a { color: inherit; font-weight: 600; }
 
 section { display: grid; grid-template-columns: minmax(0, 210px) minmax(0, 1fr); gap: 8px 32px; padding: 24px 0; border-top: 1px solid var(--line); }
 section > h2 { grid-column: 1; margin: 0; font-size: .95rem; font-weight: 650; line-height: 1.4; padding-top: 2px; }
@@ -104,11 +109,16 @@ main { padding-bottom: 32px; }
   <h1>MapScraper</h1>
   <span class="ver" id="ver"></span>
   <span class="spacer"></span>
+  <div class="lang" role="group" aria-label="Language">
+    <button id="lang-fr" class="quiet" type="button" lang="fr" aria-pressed="false">FR</button>
+    <button id="lang-en" class="quiet" type="button" lang="en" aria-pressed="false">EN</button>
+  </div>
   <button id="quit" class="quiet" type="button" data-t="gui.quit"></button>
 </header>
 <main>
   <noscript><p>JavaScript is required.</p></noscript>
   <p id="fatal" class="msg error" role="alert" hidden></p>
+  <p id="update" class="update" role="status" hidden><a id="update-link" href="#" target="_blank" rel="noopener noreferrer"></a></p>
 
   <section id="s-map" aria-labelledby="h-map">
     <h2 id="h-map" data-t="map.choose"></h2>
@@ -204,6 +214,7 @@ main { padding-bottom: 32px; }
   let T = {};
   let S = null;
   let timer = null;
+  let running = false;
 
   async function api(path, body) {
     const r = await fetch(path, {
@@ -365,18 +376,6 @@ main { padding-bottom: 32px; }
     schedule(700);
   }
 
-  function progressOf(log) {
-    const lines = log.split('\n');
-    let phase = '', pct = null;
-    for (let i = lines.length - 1; i >= 0; i--) {
-      const l = lines[i];
-      if (l.startsWith('- ')) { phase = l.slice(2); break; }
-      const m = pct === null && /^\s+(\d+)%/.exec(l);
-      if (m) pct = Number(m[1]);
-    }
-    return { phase, pct };
-  }
-
   async function tick() {
     let j;
     try { j = await api('/api/job'); } catch (e) { if (e instanceof TypeError) gone(); return; }
@@ -384,12 +383,13 @@ main { padding-bottom: 32px; }
     const stick = log.scrollTop + log.clientHeight >= log.scrollHeight - 40;
     if (log.textContent !== j.log) log.textContent = j.log;
     if (stick) log.scrollTop = log.scrollHeight;
+    running = j.running;
     $('start').disabled = j.running;
+    notice(j.update);
     if (j.running) {
       $('s-run').hidden = false;
-      const { phase, pct } = progressOf(j.log);
-      $('phase').textContent = phase;
-      if (pct === null) $('bar').removeAttribute('value'); else $('bar').value = pct;
+      $('phase').textContent = j.phase;
+      if (j.pct === null) $('bar').removeAttribute('value'); else $('bar').value = j.pct;
       schedule(700);
       return;
     }
@@ -410,6 +410,12 @@ main { padding-bottom: 32px; }
     }
     schedule(20000); // also what tells the program the page is still there
   }
+  function notice(u) {
+    $('update').hidden = !u;
+    if (!u) return;
+    $('update-link').href = u.url;
+    $('update-link').textContent = clean(T['cli.outdated']) + ' (' + clean(T['cli.latest']).replace('{version}', u.version) + ')';
+  }
   function schedule(ms) { clearTimeout(timer); timer = setTimeout(tick, ms); }
 
   $('start').addEventListener('click', () => start());
@@ -420,7 +426,15 @@ main { padding-bottom: 32px; }
   });
   $('open-report').addEventListener('click', () => api('/api/open', { what: 'report' }).catch(() => {}));
   $('open-folder').addEventListener('click', () => api('/api/open', { what: 'folder' }).catch(() => {}));
-  $('quit').addEventListener('click', async () => { try { await api('/api/quit', {}); } catch (e) { /* closing anyway */ } gone(); });
+  for (const l of ['fr', 'en']) {
+    $('lang-' + l).addEventListener('click', async () => {
+      try { await api('/api/lang', { lang: l }); location.reload(); } catch (e) { if (e instanceof TypeError) gone(); }
+    });
+  }
+  $('quit').addEventListener('click', async () => {
+    if (running && !confirm(clean(T['gui.quitBusy']))) return;
+    try { await api('/api/quit', {}); } catch (e) { /* closing anyway */ } gone();
+  });
 
   // ----- start -----
   async function init() {
@@ -428,6 +442,7 @@ main { padding-bottom: 32px; }
     try { S = await api('/api/state'); } catch (e) { fatal(String(e.message || e)); return; }
     T = S.t;
     document.documentElement.lang = S.lang;
+    for (const l of ['fr', 'en']) $('lang-' + l).setAttribute('aria-pressed', String(S.lang === l));
     texts();
     $('ver').textContent = 'v' + S.version;
     $('game').value = S.game;

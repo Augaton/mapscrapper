@@ -3,6 +3,13 @@
 Each release is a `## <version>` section below: the release workflow publishes that section as the release notes
 (see *Releasing* in the README).
 
+## Unreleased
+
+### Added
+- Graphical interface: the page shows the real progress of the copy, of the texture optimisation and of the `.gma` build (it used to show
+  the copy only), has `FR` / `EN` buttons, tells when a newer version exists (same single update check as the console, off with
+  `--no-check-updates`), and asks before quitting while a run is in progress.
+
 ## 3.1.2 - 2026-12-22
 
 - chore(deps): Bump sha2 from 0.10.9 to 0.11.3 in /rust

@@ -69,6 +69,11 @@ every option behind it, the workshop title / description / tags / icon, the game
 end, buttons for the report and the output folder. It runs exactly the code of the console, so the files, the reports and what is
 remembered in `config.json` are the same. Watch mode, the optimiser on a folder and the settings stay in the console menu.
 
+The page shows the step the run is in and, for the copy, the optimisation and the `.gma`, how far it is. The `FR` / `EN` buttons
+switch the language (remembered like `--lang`). A notice appears when a newer version is published: it is the update check of the
+console, the only network access, and `--no-check-updates` turns it off. Quitting during a run asks first, because it stops the run:
+files are written under a temporary name then renamed, so no truncated file is left, and the next run starts from a cleared folder.
+
 It is a small server that only listens on `127.0.0.1` (see *Security and privacy*), not a website: nothing leaves your machine.
 Quit with the button, or close the tab: the program ends by itself after three minutes without the page. If the browser does not
 open, the address to open is printed in the terminal. A double-click puts the results in `MapScraper` in your user folder

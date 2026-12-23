@@ -27,6 +27,9 @@ const BANNER: [&str; 6] = [
     r#"              |_|                       |_|              "#,
 ];
 
+/// What a front end other than the console wants to know of a run: the step that starts, and how far it is (0 to 100).
+pub type ProgressHook = Arc<dyn Fn(Option<&str>, Option<u32>) + Send + Sync>;
+
 /// One run of the program: the console, the language, the config and what was typed.
 pub struct Cli {
     pub ui: Ui,
@@ -37,6 +40,8 @@ pub struct Cli {
     pub config_file: PathBuf,
     /// Exit code (process.exitCode): 0, 1 error, 2 --strict.
     pub exit: i32,
+    /// Told of every step and of its progress, in addition to what the console shows (the graphical interface uses it).
+    pub progress: Option<ProgressHook>,
     latest: Arc<Mutex<Option<String>>>,
     update_shown: bool,
 }
@@ -164,6 +169,7 @@ impl Cli {
             args: parse_args(argv),
             config_file,
             exit: 0,
+            progress: None,
             latest: Arc::new(Mutex::new(None)),
             update_shown: false,
         }
@@ -336,7 +342,13 @@ impl Cli {
         let (t, c, fmt) = (self.t, self.ui.colors, self.fmt);
         let status = self.ui.create_status(&t, fmt);
         let o = optimize::Options { max_size: s.max_texture as usize, keep_normals: s.keep_normals, normal_maps, threads: s.threads as usize, ..Default::default() };
-        let res = optimize::optimize_textures(dir, &o, &mut |i, n, f| status.phase(&t.t("opt.progress", &[("done", &i.to_string()), ("total", &n.to_string()), ("file", f)]), true));
+        let res = optimize::optimize_textures(dir, &o, &mut |i, n, f| {
+            let msg = t.t("opt.progress", &[("done", &i.to_string()), ("total", &n.to_string()), ("file", f)]);
+            if let Some(h) = &self.progress {
+                h(Some(&msg), Some((i * 100).checked_div(n).unwrap_or(100).min(100) as u32));
+            }
+            status.phase(&msg, true)
+        });
         status.stop();
         let pct = if res.before > 0 { ((res.saved as f64 / res.before as f64) * 100.0 + 0.5).floor() as i64 } else { 0 };
         self.log(&format!("\n{} {}", c.green(&t.t("opt.done", &[])), c.gray(&t.t("opt.threads", &[("time", &fmt.duration(res.ms as f64)), ("threads", &res.threads.to_string())]))));
@@ -385,7 +397,11 @@ impl Cli {
             Some(&mut |part, parts, done, total, _file| {
                 let percent = if total > 0 { ((done as f64 / total as f64) * 100.0 + 0.5).floor() as i64 } else { 100 };
                 let part = if parts > 1 { format!("{part}/{parts} ") } else { String::new() };
-                status.phase(&t.t("gma.progress", &[("part", &part), ("percent", &percent.to_string())]), true);
+                let msg = t.t("gma.progress", &[("part", &part), ("percent", &percent.to_string())]);
+                if let Some(h) = &self.progress {
+                    h(Some(&msg), Some(percent.clamp(0, 100) as u32));
+                }
+                status.phase(&msg, true);
             }),
         );
         status.stop();
@@ -429,13 +445,20 @@ impl Cli {
         o.compress_bsp = s.compress_bsp;
         o.optimize_sig = Some(optimize_sig);
         let (st1, st2) = (status.clone(), status.clone());
+        let (h1, h2) = (self.progress.clone(), self.progress.clone());
         let callbacks = Callbacks {
             on_status: Some(Box::new(move |m| {
+                if let Some(h) = &h1 {
+                    h(Some(m), None);
+                }
                 if let Ok(s) = st1.lock() {
                     s.phase(m, quiet)
                 }
             })),
             on_progress: Some(Box::new(move |p: &ProgressEvent| {
+                if let Some(h) = h2.as_ref().filter(|_| p.total_bytes > 0) {
+                    h(None, Some((p.done_bytes.saturating_mul(100) / p.total_bytes).min(100) as u32));
+                }
                 if !quiet {
                     if let Ok(s) = st2.lock() {
                         s.progress(ui::Progress { done_bytes: p.done_bytes, total_bytes: p.total_bytes, current: p.current.clone() })
