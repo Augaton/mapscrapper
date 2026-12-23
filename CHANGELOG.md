@@ -10,6 +10,17 @@ Each release is a `## <version>` section below: the release workflow publishes t
   the copy only), has `FR` / `EN` buttons, tells when a newer version exists (same single update check as the console, off with
   `--no-check-updates`), and asks before quitting while a run is in progress.
 
+### Fixed
+- Graphical interface: a `config.json` that cannot be read is kept as a copy before the interface saves over it, as the console does (a stray comma
+  was enough to lose the recent maps, the workshop details and the game folder at the next language switch or run).
+- Graphical interface: the title, description and icon of one map no longer follow the page to the next map, and the workshop fields are ignored
+  unless a `.gma` is built (a left-over icon path made a plain extraction fail without any visible field to correct).
+- `--gui` next to `--help`, a missing value, two maps or any other option now goes to the console, which answers it, instead of opening the interface.
+- The address opened by the interface no longer carries the token (a process list showed it to every user of the machine): it carries a one-time code.
+  A request must now arrive complete within 5 seconds and at most 256 are served at once. A panic in a run says what it was.
+- Windows: the console window of a double-click stays until the page has opened (it used to close first, hiding the address if the browser could not
+  start); "Browse" from a file at the root of a drive lists that drive. The start button is disabled at once and the language switch keeps what was typed.
+
 ## 3.1.2 - 2026-12-22
 
 - chore(deps): Bump sha2 from 0.10.9 to 0.11.3 in /rust

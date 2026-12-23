@@ -63,7 +63,7 @@ The Explorer right-click menu, and `--compress-bsp` (it needs the Windows tool `
 
 ## Graphical interface
 
-`mapscraper --gui` (and a double-click on the exe under Windows, where the console window closes by itself) opens a page in your
+`mapscraper --gui` (and a double-click on the exe under Windows, where the console window closes once the page has opened) opens a page in your
 browser: the map (the ones you used last, a file browser, or a pasted path), what to do (analyse, extract, publish, update) with
 every option behind it, the workshop title / description / tags / icon, the game and output folders, then a live log and, at the
 end, buttons for the report and the output folder. It runs exactly the code of the console, so the files, the reports and what is
@@ -76,7 +76,7 @@ files are written under a temporary name then renamed, so no truncated file is l
 
 It is a small server that only listens on `127.0.0.1` (see *Security and privacy*), not a website: nothing leaves your machine.
 Quit with the button, or close the tab: the program ends by itself after three minutes without the page. If the browser does not
-open, the address to open is printed in the terminal. A double-click puts the results in `MapScraper` in your user folder
+open, the address to open is printed in the console, which then stays open. A double-click puts the results in `MapScraper` in your user folder
 instead of next to the program (the *Output folder* field chooses another).
 
 ## Walkthrough
@@ -301,7 +301,8 @@ MapScraper reads files it did not write (maps, models, particle files, workshop 
   the reports, and everything written in the HTML report is escaped. The report also carries a Content-Security-Policy: only its
   own script can run, and it loads nothing from the network.
 - **The interface is local and closed.** Its server listens on `127.0.0.1` only, on a free port. Every request of the page carries
-  a random token that only the opened address holds (after the `#`, so it is never sent), the `Host` and `Origin` headers must be
+  a random token. The address the program opens holds only a one-time code that the first load of the page trades for it, so what a
+  process list shows of that address is worth nothing afterwards. The `Host` and `Origin` headers must be
   its own (another website, or a rebound DNS name, cannot drive it), the page carries a Content-Security-Policy, and the files it
   can open are the report and the output folder of the last run, never a path it sends.
 - **Windows programs are called by absolute path** (`reg.exe`, `explorer.exe`), so a file planted next to a map cannot be run

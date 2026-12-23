@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MapScraper</title>
+<meta name="mapscraper-token" content="__TOKEN__">
 <style nonce="__NONCE__">
 :root {
   color-scheme: light dark;
@@ -208,7 +209,14 @@ main { padding-bottom: 32px; }
 <script nonce="__NONCE__">
 (() => {
   'use strict';
-  const token = location.hash.slice(1);
+  // The program puts the token in the page for the code of the address it opened, once: it is kept for this tab (a reload
+  // asks for the page without the code), and the code leaves the address bar.
+  const meta = document.querySelector('meta[name="mapscraper-token"]');
+  let token = (meta && meta.content) || '';
+  try {
+    if (token) sessionStorage.setItem('mapscraper-token', token); else token = sessionStorage.getItem('mapscraper-token') || '';
+  } catch (e) { /* storage blocked: the link has to be opened again */ }
+  if (token) history.replaceState(null, '', location.pathname);
   const $ = (id) => document.getElementById(id);
   const CHECKS = ['materials', 'models', 'sounds', 'others', 'optimize', 'compressBsp', 'gma', 'incremental'];
   let T = {};
@@ -280,6 +288,7 @@ main { padding-bottom: 32px; }
 
   // ----- map -----
   let mapTimer = null;
+  let loadedKey = null;
   async function checkMap() {
     const path = $('map').value.trim();
     const msg = $('map-msg');
@@ -290,10 +299,12 @@ main { padding-bottom: 32px; }
       if (r.error) { msg.textContent = r.error; msg.className = 'msg error'; return; }
       msg.textContent = '';
       $('p-title').placeholder = r.key;
-      const known = r.publish;
-      if (known.title) $('p-title').value = known.title;
-      if (known.description) $('p-description').value = known.description;
-      if (known.icon) $('p-icon').value = known.icon;
+      if (r.key !== loadedKey) { // another map: its remembered details, or none, never the previous map's
+        loadedKey = r.key;
+        $('p-title').value = r.publish.title || '';
+        $('p-description').value = r.publish.description || '';
+        $('p-icon').value = r.publish.icon || '';
+      }
     } catch (e) { if (e instanceof TypeError) gone(); }
   }
   function selectMap(path) {
@@ -325,7 +336,10 @@ main { padding-bottom: 32px; }
     if (!b.hidden) {
       const m = $('map').value.trim();
       const cut = Math.max(m.lastIndexOf('/'), m.lastIndexOf('\\'));
-      loadDir(cut > 0 ? m.slice(0, cut) : '');
+      let dir = cut >= 0 ? m.slice(0, cut) : '';
+      if (cut === 0) dir = '/'; // /x.vmf
+      else if (/^[A-Za-z]:$/.test(dir)) dir += '\\'; // C:\x.vmf: "C:" alone is the current folder of the drive
+      loadDir(dir);
     }
   });
   $('up').addEventListener('click', () => { if (up !== null) loadDir(up); });
@@ -359,12 +373,14 @@ main { padding-bottom: 32px; }
 
   async function start(over) {
     $('error').textContent = '';
+    $('start').disabled = true; // a second click would be answered "already running"
     const f = Object.assign(form(), over || {});
     try {
       await api('/api/run', f);
     } catch (e) {
       if (e instanceof TypeError) return gone();
       $('error').textContent = e.message;
+      $('start').disabled = false;
       return;
     }
     $('s-run').hidden = false;
@@ -428,7 +444,12 @@ main { padding-bottom: 32px; }
   $('open-folder').addEventListener('click', () => api('/api/open', { what: 'folder' }).catch(() => {}));
   for (const l of ['fr', 'en']) {
     $('lang-' + l).addEventListener('click', async () => {
-      try { await api('/api/lang', { lang: l }); location.reload(); } catch (e) { if (e instanceof TypeError) gone(); }
+      try {
+        await api('/api/lang', { lang: l });
+        S = await api('/api/state');
+        render(); // the texts only: what was typed in the form stays
+        tick();
+      } catch (e) { if (e instanceof TypeError) gone(); }
     });
   }
   $('quit').addEventListener('click', async () => {
@@ -437,18 +458,21 @@ main { padding-bottom: 32px; }
   });
 
   // ----- start -----
-  async function init() {
-    if (!token) { fatal('MapScraper: open the link given by the program (--gui).'); return; }
-    try { S = await api('/api/state'); } catch (e) { fatal(String(e.message || e)); return; }
+  function render() {
     T = S.t;
     document.documentElement.lang = S.lang;
     for (const l of ['fr', 'en']) $('lang-' + l).setAttribute('aria-pressed', String(S.lang === l));
     texts();
     $('ver').textContent = 'v' + S.version;
-    $('game').value = S.game;
-    $('p-tags').value = S.tags.join(', ');
     $('out').placeholder = S.cwd;
     $('recent').replaceChildren(...S.recent.map((m) => item(m.name, m.dir + ' · ' + m.ago, () => selectMap(m.file))));
+  }
+  async function init() {
+    if (!token) { fatal('MapScraper: open the link given by the program (--gui).'); return; }
+    try { S = await api('/api/state'); } catch (e) { fatal(String(e.message || e)); return; }
+    render();
+    $('game').value = S.game;
+    $('p-tags').value = S.tags.join(', ');
     const first = S.initial || (S.recent[0] && S.recent[0].file) || '';
     if (first) selectMap(first);
     applyPreset();

@@ -19,6 +19,8 @@ struct Session {
     config: PathBuf,
     host: String,
     token: String,
+    /// The address the program would open.
+    url: String,
     server: Option<JoinHandle<()>>,
 }
 
@@ -37,9 +39,9 @@ fn session_with(idle: Duration, announce: Option<&str>) -> Session {
     let config = tmp.path().join("cfg/config.json");
     let gui = Gui::bind(config.clone(), "en", Some(&game.to_string_lossy()), "", idle).unwrap();
     gui.announce(announce.map(str::to_string));
-    let (host, token) = (gui.host().to_string(), gui.token().to_string());
+    let (host, token, url) = (gui.host().to_string(), gui.token().to_string(), gui.url());
     let server = Some(std::thread::spawn(move || gui.serve()));
-    Session { tmp, game, vmf, config, host, token, server }
+    Session { tmp, game, vmf, config, host, token, url, server }
 }
 
 /// (status, headers, body) of one request, the way a browser would send it.
@@ -252,4 +254,90 @@ fn a_newer_version_is_announced_and_an_older_one_is_not() {
     let (_, job) = older.api("GET", "/api/job", json!(null));
     assert_eq!(job["update"], Value::Null);
     older.quit();
+}
+
+#[test]
+fn the_token_reaches_the_page_only_through_the_code_of_the_opened_address_and_only_once() {
+    let mut s = session(Duration::from_secs(600));
+    let code = s.url.split("?c=").nth(1).unwrap().to_string();
+    assert!(!s.url.contains(&s.token), "the address does not carry the token: a process list would show it");
+    let holds = |page: &str| page.contains(&format!("content=\"{}\"", s.token));
+    assert!(!holds(&http(&s.host, "GET", "/", &[], "").2), "no code, no token");
+    assert!(!holds(&http(&s.host, "GET", "/?c=wrong", &[], "").2), "a wrong code, no token");
+    assert!(holds(&http(&s.host, "GET", &format!("/?c={code}"), &[], "").2), "the code of the address gives it");
+    assert!(!holds(&http(&s.host, "GET", &format!("/?c={code}"), &[], "").2), "and only once");
+    s.quit();
+}
+
+#[test]
+fn an_unreadable_config_is_kept_before_it_is_saved_over() {
+    let mut s = session(Duration::from_secs(600));
+    let broken = "{ \"lang\":\"fr\", \"recent\":[\"/x\",], }";
+    let copies = |s: &Session| std::fs::read_dir(s.config.parent().unwrap()).unwrap().filter_map(Result::ok).filter(|e| e.file_name().to_string_lossy().contains(".broken-")).count();
+    std::fs::create_dir_all(s.config.parent().unwrap()).unwrap();
+
+    std::fs::write(&s.config, broken).unwrap();
+    assert_eq!(s.api("POST", "/api/lang", json!({ "lang": "en" })).0, 200);
+    assert_eq!(copies(&s), 1, "the language switch kept what was there");
+    let kept = std::fs::read_dir(s.config.parent().unwrap()).unwrap().filter_map(Result::ok).find(|e| e.file_name().to_string_lossy().contains(".broken-")).unwrap();
+    assert_eq!(std::fs::read_to_string(kept.path()).unwrap(), broken);
+
+    std::thread::sleep(Duration::from_millis(5)); // the copy is named after the millisecond
+    std::fs::write(&s.config, broken).unwrap();
+    assert_eq!(s.api("POST", "/api/run", s.form(json!({ "dryRun": true }))).0, 202);
+    let job = s.finished();
+    assert_eq!(copies(&s), 2, "so did a run");
+    assert!(job["log"].as_str().unwrap().contains("not a valid JSON object"), "and says so: {}", job["log"]);
+    s.quit();
+}
+
+#[test]
+fn the_workshop_fields_count_only_when_a_gma_is_built() {
+    let mut s = session(Duration::from_secs(600));
+    // left over from another map and hidden by the page: no title, no failing icon check
+    let (status, e) = s.api("POST", "/api/run", s.form(json!({ "title": "Leftover", "description": "Old text", "tags": "fun", "icon": s.tmp.path().join("gone.jpg").to_string_lossy() })));
+    assert_eq!(status, 202, "{e}");
+    let job = s.finished();
+    assert_eq!(job["error"], Value::Null, "{job}");
+    let addon = std::fs::read_to_string(s.tmp.path().join("out/climap/addon.json")).unwrap();
+    assert!(!addon.contains("Leftover") && !addon.contains("Old text"), "{addon}");
+    s.quit();
+}
+
+#[test]
+fn a_request_sent_a_byte_at_a_time_does_not_keep_the_connection() {
+    let mut s = session(Duration::from_secs(600));
+    let mut c = TcpStream::connect(&s.host).unwrap();
+    let mut closed = false;
+    for _ in 0..10 {
+        std::thread::sleep(Duration::from_secs(1));
+        if c.write_all(b"G").is_err() {
+            closed = true;
+            break;
+        }
+    }
+    assert!(closed, "the server gave up on a request that never completes");
+    assert_eq!(s.api("GET", "/api/state", json!(null)).0, 200, "and still serves");
+    s.quit();
+}
+
+#[test]
+fn the_console_is_released_only_once_the_page_has_asked_for_something() {
+    let tmp = Tmp::new("guiopen");
+    let gui = Gui::bind(tmp.path().join("cfg/config.json"), "en", None, "", Duration::from_secs(600)).unwrap();
+    let (host, token) = (gui.host().to_string(), gui.token().to_string());
+    let opened = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let flag = opened.clone();
+    let server = std::thread::spawn(move || gui.serve_with(move || flag.store(true, std::sync::atomic::Ordering::SeqCst)));
+    http(&host, "GET", "/", &[], "");
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(!opened.load(std::sync::atomic::Ordering::SeqCst), "the page alone is not the page being used");
+    assert_eq!(http(&host, "GET", "/api/state", &[("X-Token", &token)], "").0, 200);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !opened.load(std::sync::atomic::Ordering::SeqCst) {
+        assert!(Instant::now() < deadline, "never told");
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    http(&host, "POST", "/api/quit", &[("X-Token", &token)], "{}");
+    server.join().unwrap();
 }

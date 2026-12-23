@@ -22,7 +22,7 @@ use std::hash::{BuildHasher, Hasher};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -30,6 +30,10 @@ const PAGE: &str = include_str!("gui.html");
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// How long the page may stay silent before the program ends (a tab in the background polls about once a minute).
 pub const IDLE: Duration = Duration::from_secs(180);
+/// A request must be complete within this, however slowly it is sent.
+const REQUEST_DEADLINE: Duration = Duration::from_secs(5);
+/// Connections served at the same time; more are closed at once.
+const MAX_CONNECTIONS: usize = 256;
 const MAX_HEAD: usize = 16 * 1024;
 const MAX_BODY: usize = 256 * 1024;
 const LOG_MAX: usize = 256 * 1024;
@@ -109,6 +113,12 @@ struct Shared {
     /// The map given on the command line.
     initial: String,
     idle: Duration,
+    /// The code in the opened address: the first load of the page trades it for the token, once.
+    boot: Mutex<Option<String>>,
+    /// Connections being served.
+    active: AtomicUsize,
+    /// A request carrying the token has come: the page is open.
+    touched: AtomicBool,
     seen: Mutex<Instant>,
     job: Mutex<JobState>,
     stop: AtomicBool,
@@ -152,6 +162,16 @@ impl Shared {
     fn lang(&self) -> &'static str {
         self.lang.lock().map_or("en", |l| *l)
     }
+
+    /// True once, for the code the program put in the address it opened.
+    fn take_boot(&self, code: &str) -> bool {
+        let Ok(mut boot) = self.boot.lock() else { return false };
+        if boot.as_deref() == Some(code) {
+            *boot = None;
+            return true;
+        }
+        false
+    }
 }
 
 fn lossy(p: &Path) -> String {
@@ -175,6 +195,7 @@ fn find_game(cfg: &Obj, t: T, asked: Option<&str>) -> String {
 struct Req {
     method: String,
     path: String,
+    query: String,
     headers: Vec<(String, String)>,
     body: Vec<u8>,
 }
@@ -208,9 +229,16 @@ fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
 }
 
 /// One request, or None when the peer sends something that is not one (or too much, or too slowly).
+/// One read, within what is left of the request's deadline (a peer that sends a byte at a time does not keep a thread for ever).
+fn read_within(s: &mut TcpStream, chunk: &mut [u8], deadline: Instant) -> Option<usize> {
+    let left = deadline.checked_duration_since(Instant::now()).filter(|d| !d.is_zero())?;
+    s.set_read_timeout(Some(left)).ok()?;
+    s.read(chunk).ok().filter(|n| *n > 0)
+}
+
 fn read_request(s: &mut TcpStream) -> Option<Req> {
-    s.set_read_timeout(Some(Duration::from_secs(10))).ok()?;
-    s.set_write_timeout(Some(Duration::from_secs(10))).ok()?;
+    let deadline = Instant::now() + REQUEST_DEADLINE;
+    s.set_write_timeout(Some(REQUEST_DEADLINE)).ok()?;
     let mut buf = Vec::new();
     let mut chunk = [0u8; 4096];
     let head_end = loop {
@@ -220,14 +248,16 @@ fn read_request(s: &mut TcpStream) -> Option<Req> {
         if buf.len() > MAX_HEAD {
             return None;
         }
-        let n = s.read(&mut chunk).ok().filter(|n| *n > 0)?;
+        let n = read_within(s, &mut chunk, deadline)?;
         buf.extend_from_slice(&chunk[..n]);
     };
     let head = String::from_utf8_lossy(&buf[..head_end]).into_owned();
     let mut lines = head.split("\r\n");
     let mut first = lines.next()?.split(' ');
     let method = first.next()?.to_string();
-    let path = first.next()?.split('?').next().unwrap_or("").to_string();
+    let target = first.next()?;
+    let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    let (path, query) = (path.to_string(), query.to_string());
     let headers: Vec<(String, String)> = lines.filter_map(|l| l.split_once(':')).map(|(k, v)| (k.trim().to_ascii_lowercase(), v.trim().to_string())).collect();
     let len = headers.iter().find(|(k, _)| k == "content-length").map_or(Some(0), |(_, v)| v.parse::<usize>().ok())?;
     if len > MAX_BODY {
@@ -235,11 +265,11 @@ fn read_request(s: &mut TcpStream) -> Option<Req> {
     }
     let mut body = buf[head_end + 4..].to_vec();
     while body.len() < len {
-        let n = s.read(&mut chunk).ok().filter(|n| *n > 0)?;
+        let n = read_within(s, &mut chunk, deadline)?;
         body.extend_from_slice(&chunk[..n]);
     }
     body.truncate(len);
-    Some(Req { method, path, headers, body })
+    Some(Req { method, path, query, headers, body })
 }
 
 fn write_response(s: &mut TcpStream, r: &Resp) {
@@ -277,9 +307,14 @@ fn handle(sh: &Arc<Shared>, req: &Req) -> Resp {
         return error_resp(403, "origin");
     }
     if req.method == "GET" && req.path == "/" {
+        // the token goes into the page only for the code of the opened address, and only once
+        let token = match req.query.strip_prefix("c=") {
+            Some(code) if sh.take_boot(code) => sh.token.as_str(),
+            _ => "",
+        };
         let nonce = random_token();
         let csp = format!("default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
-        return Resp { status: 200, ctype: "text/html; charset=utf-8", body: PAGE.replace("__NONCE__", &nonce).into_bytes(), csp: Some(csp) };
+        return Resp { status: 200, ctype: "text/html; charset=utf-8", body: PAGE.replace("__NONCE__", &nonce).replace("__TOKEN__", token).into_bytes(), csp: Some(csp) };
     }
     if !req.path.starts_with("/api/") {
         return error_resp(404, "not found");
@@ -290,6 +325,7 @@ fn handle(sh: &Arc<Shared>, req: &Req) -> Resp {
     if let Ok(mut seen) = sh.seen.lock() {
         *seen = Instant::now();
     }
+    sh.touched.store(true, Ordering::SeqCst);
     match (req.method.as_str(), req.path.as_str()) {
         ("GET", "/api/state") => state(sh),
         ("GET", "/api/job") => job_state(sh),
@@ -308,6 +344,13 @@ fn handle(sh: &Arc<Shared>, req: &Req) -> Resp {
 
 fn config(sh: &Shared) -> Obj {
     read_config(&sh.config_file).0
+}
+
+/// The config to be saved over: an unreadable one is kept next to itself first, as the console does (the copy's path comes
+/// back, "" when it could not be made).
+fn config_to_save(sh: &Shared) -> (Obj, Option<String>) {
+    let (cfg, broken) = read_config(&sh.config_file);
+    (cfg, broken.then(|| keep_broken_config(&sh.config_file)))
 }
 
 fn str_of<'a>(v: &'a Value, key: &str) -> &'a str {
@@ -413,7 +456,7 @@ fn list_dir(sh: &Arc<Shared>, body: &Value) -> Resp {
 /// The language of the page and of the messages, remembered in config.json like the console's `--lang`.
 fn set_lang(sh: &Arc<Shared>, body: &Value) -> Resp {
     let Some(lang) = LANGS.iter().find(|l| **l == str_of(body, "lang")).copied() else { return error_resp(400, "lang") };
-    let mut cfg = config(sh);
+    let (mut cfg, _) = config_to_save(sh);
     cfg.set("lang", J::from(lang));
     save_config(&cfg, &sh.config_file);
     if let Ok(mut l) = sh.lang.lock() {
@@ -457,14 +500,17 @@ fn prepare(sh: &Shared, body: &Value) -> Result<Prepared, String> {
         return Err(t.t("gui.nothing", &[]));
     }
     let key = map_key(map);
+    // the workshop fields are on the page only for a .gma: what they hold otherwise (left from another map, say) is not used
+    let publishing = s.gma && !s.dry_run;
     let given = |k: &str| Some(str_of(body, k)).filter(|v| !v.is_empty()).map(str::to_string);
-    let typed_tags = split_list(str_of(body, "tags"));
+    let given_pub = |k: &str| given(k).filter(|_| publishing);
+    let typed_tags = if publishing { split_list(str_of(body, "tags")) } else { Vec::new() };
     if !typed_tags.is_empty() {
         s.tags = publish::clean_tags(&typed_tags);
     }
     let mut warning = None;
     let mut icon = String::new();
-    if let Some(i) = given("icon") {
+    if let Some(i) = given_pub("icon") {
         let file = resolve(&ui::unquote(&i));
         match check_icon(&file, &t) {
             Some(p) if p.fatal => return Err(p.msg),
@@ -473,14 +519,14 @@ fn prepare(sh: &Shared, body: &Value) -> Result<Prepared, String> {
         }
         icon = lossy(&file);
     }
-    let description = str_of(body, "description").to_string();
-    let publish = (s.gma && !s.dry_run).then(|| PublishInfo { title: given("title").unwrap_or_else(|| key.clone()), description: description.clone(), icon: icon.clone(), tags: s.tags.clone() });
+    let description = if publishing { str_of(body, "description").to_string() } else { String::new() };
+    let publish = publishing.then(|| PublishInfo { title: given("title").unwrap_or_else(|| key.clone()), description: description.clone(), icon: icon.clone(), tags: s.tags.clone() });
     let (vmf, bsp) = if is_bsp(map) { (None, Some(map.to_string())) } else { (Some(map.to_string()), None) };
     let job = Job {
         vmf,
         bsp,
         out: given("out").map(|o| lossy(&resolve(&ui::unquote(&o)))),
-        title: given("title"),
+        title: given_pub("title"),
         description: Some(description).filter(|d| !d.is_empty()),
         icon,
         gamepath: resolve(game),
@@ -520,7 +566,10 @@ fn start_job(sh: &Arc<Shared>, body: &Value) -> Resp {
         match ran {
             Ok(Ok(outcome)) => job.outcome = outcome,
             Ok(Err(e)) => job.error = Some(e),
-            Err(_) => job.error = Some("internal error".to_string()),
+            Err(payload) => {
+                let what = payload.downcast_ref::<&str>().map(|m| m.to_string()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
+                job.error = Some(format!("internal error: {what}"));
+            }
         }
         job.running = false;
     });
@@ -534,7 +583,13 @@ fn run_job(sh: &Arc<Shared>, prep: &Prepared, log: &Arc<Mutex<Vec<u8>>>) -> Resu
         Box::new(LogWriter(log.clone())),
         UiOptions { in_tty: false, out_tty: false, columns: Arc::new(|| Some(100)), colors: Colors { enabled: false } },
     );
-    let mut cli = Cli::new(ui, &[], sh.config_file.clone(), config(sh), sh.lang());
+    let (cfg, kept) = config_to_save(sh);
+    let mut cli = Cli::new(ui, &[], sh.config_file.clone(), cfg, sh.lang());
+    if let Some(copy) = kept {
+        let t = T::new(sh.lang());
+        let note = if copy.is_empty() { String::new() } else { format!(" {}", t.t("cli.configKept", &[("copy", &copy)])) };
+        cli.ui.println(&format!("ℹ️  {}{note}", t.t("cli.configBroken", &[("file", &lossy(&sh.config_file))])));
+    }
     let shared = sh.clone();
     cli.progress = Some(Arc::new(move |phase, pct| {
         if let Ok(mut job) = shared.job.lock() {
@@ -599,6 +654,9 @@ impl Gui {
             game: found,
             initial: initial.to_string(),
             idle,
+            boot: Mutex::new(Some(random_token())),
+            active: AtomicUsize::new(0),
+            touched: AtomicBool::new(false),
             seen: Mutex::new(Instant::now()),
             job: Mutex::new(JobState::default()),
             stop: AtomicBool::new(false),
@@ -625,9 +683,11 @@ impl Gui {
         });
     }
 
-    /// The address to open: the token follows the `#`, which a browser never sends to a server.
+    /// The address to open: it carries a code that the first load of the page trades for the token, once, so what a process
+    /// list shows of it is worth nothing afterwards.
     pub fn url(&self) -> String {
-        format!("http://{}/#{}", self.shared.host, self.shared.token)
+        let code = self.shared.boot.lock().ok().and_then(|b| b.clone()).unwrap_or_default();
+        format!("http://{}/?c={code}", self.shared.host)
     }
 
     pub fn host(&self) -> &str {
@@ -640,19 +700,35 @@ impl Gui {
 
     /// Serves until the page asks to quit, or has been silent for `idle` with no job running.
     pub fn serve(self) {
+        self.serve_with(|| {});
+    }
+
+    /// Same, and `on_open` runs once, when the page has made its first request.
+    pub fn serve_with(self, on_open: impl FnOnce()) {
         let sh = self.shared;
+        let mut on_open = Some(on_open);
         if self.listener.set_nonblocking(true).is_err() {
             return;
         }
         while !sh.stop.load(Ordering::SeqCst) {
+            if sh.touched.load(Ordering::SeqCst) {
+                if let Some(f) = on_open.take() {
+                    f();
+                }
+            }
             match self.listener.accept() {
                 Ok((mut stream, _)) => {
+                    if sh.active.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS {
+                        sh.active.fetch_sub(1, Ordering::SeqCst);
+                        continue; // dropped: closed at once
+                    }
                     let sh = sh.clone();
                     std::thread::spawn(move || {
                         let _ = stream.set_nonblocking(false);
                         if let Some(req) = read_request(&mut stream) {
                             write_response(&mut stream, &handle(&sh, &req));
                         }
+                        sh.active.fetch_sub(1, Ordering::SeqCst);
                     });
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
@@ -668,10 +744,12 @@ impl Gui {
     }
 }
 
-/// Whether the program should open the interface instead of the console menu: asked with `--gui`, or started by a
-/// double-click (Windows, no argument, a console that is ours alone).
+/// Whether the program should open the interface instead of the console menu: asked with `--gui` alone (a language, a game
+/// folder and a map are accepted next to it), or started by a double-click (Windows, no argument, a console that is ours alone).
+/// Anything else that was typed, a mistake included, goes to the console, which answers it.
 pub fn wanted(args: &Args, argv_empty: bool) -> bool {
-    args.flag("gui") || (argv_empty && console::alone())
+    let asked = args.flag("gui") && args.flags.len() == 1 && args.opts.keys().all(|k| ["vmf", "bsp", "lang", "game"].contains(&k.as_str()));
+    (asked || (argv_empty && console::alone())) && args.errors.is_empty() && args.no_value.is_empty() && args.two_maps.is_empty()
 }
 
 /// `mapscraper --gui`: returns the exit code.
@@ -697,14 +775,15 @@ pub fn run(args: &Args, config_file: PathBuf, lang: &'static str) -> i32 {
     if resolve_settings(args, &read_config(&gui.shared.config_file).0).check_updates {
         gui.check_updates();
     }
-    let opened = ui::open_path(&gui.url());
-    if !alone || !opened {
-        eprintln!("{}", t.t("gui.url", &[("url", &gui.url())]));
+    ui::open_path(&gui.url());
+    eprintln!("{}", t.t("gui.url", &[("url", &gui.url())]));
+    if alone {
+        // started from Explorer: the console window goes away once the page is open, not before (if the browser cannot
+        // be started, the window stays with the address in it)
+        gui.serve_with(console::release);
+    } else {
+        gui.serve();
     }
-    if alone && opened {
-        console::release();
-    }
-    gui.serve();
     0
 }
 
@@ -743,6 +822,18 @@ mod tests {
             assert!(ids.contains(&format!("p-{k}")), "field p-{k}");
         }
         assert!(!PAGE.contains(" style=") && !PAGE.contains(" onclick="), "a CSP with nonces refuses inline attributes");
+    }
+
+    #[test]
+    fn the_interface_opens_for_gui_alone_and_anything_else_goes_to_the_console() {
+        let args = |l: &[&str]| parse_args(&l.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        for ok in [&["--gui"][..], &["--gui", "--lang", "fr"], &["--gui", "--game", "g"], &["--gui", "map.vmf"], &["--lang=fr", "--gui", "--bsp", "m.bsp"]] {
+            assert!(wanted(&args(ok), false), "{ok:?}");
+        }
+        for not in [&["--gui", "--help"][..], &["--gui", "-h"], &["--gui", "--game"], &["--gui", "a.vmf", "b.vmf"], &["--gui", "--install-context-menu"], &["--gui", "--dry-run"], &["--gui", "--out", "x"], &["--gui", "--typo"], &["--dry-run"], &[]] {
+            assert!(!wanted(&args(not), false), "{not:?}");
+        }
+        assert!(!wanted(&args(&[]), true), "no argument is the console, except on a double-click under Windows");
     }
 
     #[test]

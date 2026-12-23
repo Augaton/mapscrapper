@@ -1112,7 +1112,7 @@ pub fn run_cli(argv: Vec<String>) -> i32 {
     let (cfg, broken) = read_config(&config_file);
     let args = parse_args(&argv);
     let lang = pick_lang(&args, &cfg);
-    if crate::gui::wanted(&args, argv.is_empty()) && args.errors.is_empty() {
+    if crate::gui::wanted(&args, argv.is_empty()) {
         return crate::gui::run(&args, config_file, lang);
     }
     let mut cli = Cli::new(Ui::stdio(), &argv, config_file, cfg, lang);
