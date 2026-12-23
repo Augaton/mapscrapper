@@ -74,8 +74,8 @@ Start it with `mapscraper --gui`, or double-click the exe under Windows (the con
 browser. It is served by the program itself, on your machine only: see [Security and privacy](#security-and-privacy).
 
 **Pick a map and what to do.** The map is one of those you used last, a file you browse to, or a path you paste. Then choose to analyse it
-(reports, nothing is copied), extract it, prepare its publication, or update an earlier extraction. Each choice sets the options below it, and
-you can tick them yourself.
+(reports, nothing is copied), extract it, prepare its publication, or update an earlier extraction. Each choice sets the options, folded under *Options*
+where you can tick them yourself. A panel next to the form always says what *Start* will do: the map, the action, the options and the output folder.
 
 <p align="center">
   <picture>
@@ -95,9 +95,10 @@ time. The game folder is found through Steam. The output goes to a folder named 
   </picture>
 </p>
 
-**Follow the run.** The page shows the step the run is in and how far it is (the copy, the texture optimisation, the `.gma`), then the same summary
-as the console, with the files it could not find and who uses them. When it ends, buttons open the report and the output folder, and after an
-analysis one extracts the map right away.
+**Follow the run.** The page shows the step the run is in and how far it is (the copy, the texture optimisation, the `.gma`), then four figures
+(files, size, missing files, warnings); the log, folded under the form, keeps the summary of the console, and the report says who uses each missing file.
+When it ends, buttons open the report and the output folder, and after an analysis one extracts the map right away. Changing anything in the form
+brings the summary back in place of the result.
 
 The interface runs exactly the code of the console, so the files, the reports and what is remembered in `config.json` are the same. It does not
 have the watch mode, the optimiser on a folder, the settings or the question above 1 GB (the log still says how much will be copied and where, and

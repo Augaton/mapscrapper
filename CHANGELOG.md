@@ -3,6 +3,15 @@
 Each release is a `## <version>` section below: the release workflow publishes that section as the release notes
 (see *Releasing* in the README).
 
+## Unreleased
+
+### Changed
+- Graphical interface, redesigned. The accent is the green of the logo (it was an orange unrelated to it) and the logo is in the header. The four
+  actions are tiles; the eight options, which the actions already set, are folded under *Options*. A panel stays in view next to the form and says what
+  *Start* will do (map, action, options, output folder), then shows the run, then its result: files, size, missing files and warnings, with the log
+  folded below the form. The result gives way to the summary as soon as the form changes. The workshop tags are buttons (the list is closed, 2 at most),
+  and the recent maps and the file browser tell a VMF from a BSP.
+
 ## 3.2.0 - 2026-12-23
 
 ### Added

@@ -8,22 +8,24 @@
 <style nonce="__NONCE__">
 :root {
   color-scheme: light dark;
-  --bg: #f6f7f8; --field: #ffffff; --ink: #14181d; --muted: #586270; --line: #d9dee4; --line-strong: #b4bcc7;
-  --hover: #eceff2; --code: #eceff2; --accent: #b4501c; --danger: #b3261e;
-  --r: 4px;
+  --bg: #f6f7f8; --field: #ffffff; --ink: #14181d; --muted: #586270; --line: #d9dee4; --line-strong: #8a94a1;
+  --hover: #eceff2; --code: #eceff2; --accent: #0e6f55; --on-accent: #ffffff; --soft: #e2f1ea; --danger: #b3261e; --warn: #8a5300;
+  --r: 6px;
   --mono: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, Menlo, monospace;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #13161a; --field: #1a1e23; --ink: #e8eaed; --muted: #98a2ae; --line: #2a3037; --line-strong: #444c56;
-    --hover: #20252b; --code: #0e1114; --accent: #e8914f; --danger: #f2766d;
+    --bg: #13161a; --field: #1a1e23; --ink: #e8eaed; --muted: #98a2ae; --line: #2a3037; --line-strong: #66717e;
+    --hover: #20252b; --code: #0e1114; --accent: #3fd199; --on-accent: #08140f; --soft: #173128; --danger: #f2766d; --warn: #e3b04b;
   }
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", sans-serif; }
-header, main { max-width: 960px; margin: 0 auto; padding: 0 24px; }
-header { display: flex; align-items: center; gap: 12px; padding-top: 18px; padding-bottom: 14px; }
+header, main { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+header { display: flex; align-items: center; gap: 12px; padding-top: 14px; padding-bottom: 14px; }
+.logo { flex: none; }
 h1 { font-size: 1.15rem; font-weight: 700; letter-spacing: -.01em; margin: 0; }
+h2 { margin: 0 0 12px; font-size: 1rem; font-weight: 650; line-height: 1.4; }
 .ver { color: var(--muted); font-size: .85rem; font-family: var(--mono); }
 .spacer { flex: 1; }
 .lang { display: flex; }
@@ -32,21 +34,32 @@ h1 { font-size: 1.15rem; font-weight: 700; letter-spacing: -.01em; margin: 0; }
 .update { margin: 0 0 18px; padding: 10px 14px; border: 1px solid var(--accent); border-radius: var(--r); font-size: .9rem; }
 .update a { color: inherit; font-weight: 600; }
 
-section { display: grid; grid-template-columns: minmax(0, 210px) minmax(0, 1fr); gap: 8px 32px; padding: 24px 0; border-top: 1px solid var(--line); }
-section > h2 { grid-column: 1; margin: 0; font-size: .95rem; font-weight: 650; line-height: 1.4; padding-top: 2px; }
-section > div { grid-column: 2; min-width: 0; }
-@media (max-width: 720px) {
-  section { grid-template-columns: minmax(0, 1fr); }
-  section > div { grid-column: 1; }
+.cols { display: flex; flex-wrap: wrap; gap: 8px 32px; align-items: flex-start; }
+.form { flex: 999 1 480px; min-width: 0; container-type: inline-size; }
+.side { flex: 1 1 300px; min-width: 0; position: sticky; top: 16px; }
+/* One column (a window beside Hammer, say): the panel stays at the bottom of the window, short, so that Start is always in reach. */
+@media (max-width: 859px) {
+  .side { bottom: 0; top: auto; z-index: 1; flex-basis: 100%; }
+  .panel { max-height: 45vh; overflow: auto; }
+  #s-sum h2, #sum-hint, .todo, .outp { display: none; }
 }
+/* What the form column holds decides its columns, not the window. */
+@container (max-width: 559px) {
+  .tiles, .two { grid-template-columns: minmax(0, 1fr); }
+  .checks { grid-auto-flow: row; grid-template-rows: none; }
+}
+section { padding: 22px 0; border-top: 1px solid var(--line); }
+.form > section:first-child { border-top: 0; padding-top: 8px; }
 
-label { display: block; font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
+label, .lbl { display: block; font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
 .hint { display: block; color: var(--muted); font-size: .85rem; font-weight: 400; line-height: 1.4; }
+.hint:empty { display: none; }
 label > .hint { margin-top: 1px; }
 input[type="text"], textarea { width: 100%; min-height: 44px; font: inherit; color: inherit; background: var(--field); border: 1px solid var(--line-strong); border-radius: var(--r); padding: 9px 12px; }
 textarea { resize: vertical; min-height: 88px; }
 #map, #game, #out, #p-icon, #cwd { font-family: var(--mono); font-size: .85rem; }
-.fields { display: grid; gap: 20px; }
+.fields { display: grid; gap: 16px; }
+.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .row { display: flex; gap: 8px; align-items: center; }
 .row > input { flex: 1; min-width: 0; }
 
@@ -54,44 +67,77 @@ button { font: inherit; font-weight: 550; color: var(--ink); background: var(--f
 button:hover:not(:disabled) { background: var(--hover); }
 button:active:not(:disabled) { transform: translateY(1px); }
 button:disabled { opacity: .5; cursor: not-allowed; }
-button.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); padding: 0 28px; }
-button.primary:hover:not(:disabled) { background: var(--ink); filter: brightness(1.18); }
+button.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+button.primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.12); }
 button.quiet { background: transparent; border-color: transparent; color: var(--muted); }
 button.quiet:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+button.block { display: block; width: 100%; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 input[type="text"]:focus-visible, textarea:focus-visible { outline-offset: 0; border-color: var(--accent); }
 input[type="checkbox"], input[type="radio"] { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
 
+.tag { flex: none; font: .72rem/1 var(--mono); padding: 4px 6px; border: 1px solid var(--line-strong); border-radius: var(--r); color: var(--muted); }
 .list { list-style: none; margin: 0; padding: 0; }
 .list li { border-top: 1px solid var(--line); }
 .list li:first-child { border-top: 0; }
-.item { display: flex; width: 100%; justify-content: space-between; align-items: center; gap: 16px; text-align: left; background: transparent; border: 0; border-radius: 0; padding: 8px 6px; font-weight: 400; }
+.item { display: flex; width: 100%; align-items: center; gap: 12px; text-align: left; background: transparent; border: 0; border-radius: 0; padding: 8px 14px; font-weight: 400; }
 .item strong { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.item span { color: var(--muted); font-size: .85rem; white-space: nowrap; }
-#recent { margin-top: 14px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.item .ag { margin-left: auto; color: var(--muted); font-size: .85rem; white-space: nowrap; }
+.item.on { background: var(--soft); }
+.item.on .tag { border-color: var(--accent); color: var(--accent); }
+#recent { margin-top: 12px; border: 1px solid var(--line); border-radius: var(--r); background: var(--field); overflow: hidden; }
 #recent:empty { display: none; }
-.browser { margin-top: 14px; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--field); }
+.browser { margin-top: 12px; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--field); }
 .browser-head { display: flex; align-items: center; gap: 12px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
 #cwd { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 #entries { max-height: 280px; overflow: auto; }
 #entries li.msg { padding: 10px 14px; }
 
-.presets, .checks { border: 0; margin: -9px 0; padding: 0; min-width: 0; }
-.preset, .checks label { display: grid; grid-template-columns: 18px minmax(0, 1fr); column-gap: 12px; align-items: start; margin: 0 0 0 -10px; padding: 11px 10px; border-radius: var(--r); font-size: 1rem; font-weight: 400; cursor: pointer; }
-.preset input, .checks input { margin-top: 3px; }
-.preset b { display: block; font-weight: 600; }
-.preset:hover, .checks label:hover { background: var(--hover); }
-.preset:has(input:checked) { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; border: 0; margin: 0; padding: 0; min-width: 0; }
+.tile { position: relative; display: flex; gap: 12px; align-items: flex-start; margin: 0; padding: 14px 16px; min-height: 88px; background: var(--field); border: 1px solid var(--line-strong); border-radius: var(--r); font-size: 1rem; font-weight: 400; cursor: pointer; }
+.tile:hover { background: var(--hover); }
+.tile:has(input:checked) { background: var(--soft); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.tile:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tile input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.ti { flex: none; margin-top: 2px; color: var(--accent); }
+.tt { padding-right: 20px; }
+.tt b { display: block; font-weight: 600; }
+.tk { display: none; position: absolute; top: 12px; right: 12px; color: var(--accent); }
+.tile:has(input:checked) .tk { display: block; }
+
+details > summary { display: flex; align-items: center; justify-content: space-between; min-height: 44px; font-weight: 650; cursor: pointer; list-style: none; }
+details > summary::-webkit-details-marker { display: none; }
+details > summary svg { color: var(--muted); transition: transform .15s; }
+details[open] > summary svg { transform: rotate(180deg); }
+.checks { display: grid; grid-auto-flow: column; grid-template-rows: repeat(4, auto); gap: 2px 32px; margin: 8px 0 0; border: 0; padding: 0; min-width: 0; }
+.checks label { display: grid; grid-template-columns: 18px minmax(0, 1fr); column-gap: 12px; align-items: start; margin: 0 -10px; padding: 10px; border-radius: var(--r); font-size: 1rem; font-weight: 400; cursor: pointer; }
+.checks input { margin-top: 3px; }
+.checks label:hover { background: var(--hover); }
 .checks label:has(input:disabled) { opacity: .5; cursor: default; }
 .checks label:has(input:disabled):hover { background: transparent; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { font-size: .9rem; }
+.chip[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 
 .msg { margin: 8px 0 0; color: var(--muted); font-size: .9rem; }
 .msg:empty { margin: 0; }
-.msg.error, #error { color: var(--danger); font-weight: 600; }
-.bar { position: sticky; bottom: 0; z-index: 1; display: flex; align-items: center; gap: 20px; padding: 14px 0; background: var(--bg); border-top: 1px solid var(--line); }
-.bar p { margin: 0; font-size: .9rem; }
+.msg.error { color: var(--danger); font-weight: 600; }
+#error { margin: 0 0 14px; color: var(--danger); font-weight: 600; }
+#error:empty { display: none; }
 
-.phase { margin: 0 0 10px; min-height: 1.4em; color: var(--muted); font-size: .9rem; }
+.panel { background: var(--field); border: 1px solid var(--line); border-radius: var(--r); padding: 20px; }
+.mapl { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; min-width: 0; }
+.mapl strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mapl strong.muted { font-weight: 400; color: var(--muted); }
+.act b { display: block; font-weight: 600; }
+.todo { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 6px; font-size: .9rem; }
+.todo:empty { display: none; }
+.todo li { display: flex; gap: 10px; align-items: flex-start; }
+.todo li::before { content: ""; flex: none; width: 5px; height: 10px; margin: 4px 5px 0 3px; border: solid var(--accent); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.outp { margin: 16px 0 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.outp code { display: block; margin-top: 2px; font: .8rem/1.4 var(--mono); word-break: break-all; }
+#s-run { margin-bottom: 18px; }
+.phase { display: flex; justify-content: space-between; gap: 12px; margin: 0 0 10px; min-height: 1.4em; color: var(--muted); font-size: .9rem; }
 progress { display: block; width: 100%; height: 6px; border: 0; border-radius: 3px; overflow: hidden; background: var(--line); appearance: none; -webkit-appearance: none; }
 progress::-webkit-progress-bar { background: var(--line); }
 progress::-webkit-progress-value { background: var(--accent); transition: width .3s ease; }
@@ -99,15 +145,35 @@ progress::-moz-progress-bar { background: var(--accent); }
 progress:not([value]) { background: linear-gradient(90deg, var(--line) 0 35%, var(--accent) 35% 65%, var(--line) 65%) 0 0 / 300% 100%; animation: sweep 1.4s linear infinite; }
 progress:not([value])::-webkit-progress-bar { background: transparent; }
 @keyframes sweep { from { background-position: 100% 0; } to { background-position: 0 0; } }
-@media (prefers-reduced-motion: reduce) { progress:not([value]) { animation: none; } progress::-webkit-progress-value { transition: none; } }
-pre { background: var(--code); border: 1px solid var(--line); border-radius: var(--r); padding: 12px 14px; margin: 14px 0 0; max-height: 380px; overflow: auto; white-space: pre-wrap; word-break: break-word; font: .8rem/1.55 var(--mono); }
-.actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+@media (prefers-reduced-motion: reduce) { progress:not([value]) { animation: none; } progress::-webkit-progress-value, details > summary svg { transition: none; } }
+.stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 0 0 14px; }
+.stat { border: 1px solid var(--line); border-radius: var(--r); padding: 10px 12px; }
+.stat b { display: block; font-size: 1.35rem; font-weight: 700; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.stat small { color: var(--muted); font-size: .85rem; }
+.stat.bad { border-color: var(--danger); }
+.stat.bad b { color: var(--danger); }
+.stat.warn { border-color: var(--warn); }
+.stat.warn b { color: var(--warn); }
+.actions { display: grid; gap: 8px; margin-bottom: 8px; }
+pre { background: var(--code); border: 1px solid var(--line); border-radius: var(--r); padding: 12px 14px; margin: 8px 0 0; max-height: 380px; overflow: auto; white-space: pre-wrap; word-break: break-word; font: .8rem/1.55 var(--mono); }
 [hidden] { display: none !important; }
-main { padding-bottom: 32px; }
+main { padding-bottom: 40px; }
 </style>
 </head>
 <body>
 <header>
+  <svg class="logo" viewBox="0 0 256 256" width="32" height="32" aria-hidden="true">
+    <defs><linearGradient id="logo-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3fd199"/><stop offset="1" stop-color="#0e6f55"/></linearGradient></defs>
+    <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#logo-g)"/>
+    <g stroke-linejoin="round">
+      <polygon points="128,44 168,67 128,90 88,67" fill="#ffffff" stroke="#ffffff" stroke-width="1"/>
+      <polygon points="88,67 128,90 128,136 88,113" fill="#aee6cb" stroke="#aee6cb" stroke-width="1"/>
+      <polygon points="168,67 128,90 128,136 168,113" fill="#d4f5e4" stroke="#d4f5e4" stroke-width="1"/>
+    </g>
+    <rect x="120" y="150" width="16" height="26" fill="#ffffff"/>
+    <polygon points="100,172 156,172 128,200" fill="#ffffff"/>
+    <polyline points="78,186 78,214 178,214 178,186" fill="none" stroke="#ffffff" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+  </svg>
   <h1>MapScraper</h1>
   <span class="ver" id="ver"></span>
   <span class="spacer"></span>
@@ -122,9 +188,10 @@ main { padding-bottom: 32px; }
   <p id="fatal" class="msg error" role="alert" hidden></p>
   <p id="update" class="update" role="status" hidden><a id="update-link" href="#" target="_blank" rel="noopener noreferrer"></a></p>
 
-  <section id="s-map" aria-labelledby="h-map">
-    <h2 id="h-map" data-t="map.choose"></h2>
-    <div>
+  <div class="cols">
+  <div class="form">
+    <section id="s-map" aria-labelledby="h-map">
+      <h2 id="h-map" data-t="map.choose"></h2>
       <label for="map" data-t="gui.map" data-split></label>
       <div class="row">
         <input id="map" type="text" autocomplete="off" spellcheck="false">
@@ -139,73 +206,112 @@ main { padding-bottom: 32px; }
         </div>
         <ul id="entries" class="list"></ul>
       </div>
-    </div>
-  </section>
+    </section>
 
-  <section id="s-do" aria-labelledby="h-do">
-    <h2 id="h-do" data-t="menu.title"></h2>
-    <div>
-      <fieldset class="presets" id="presets" aria-labelledby="h-do">
-        <label class="preset"><input type="radio" name="preset" value="analyse"><span><b data-t="menu.analyse"></b><small class="hint" data-t="menu.analyse.hint"></small></span></label>
-        <label class="preset"><input type="radio" name="preset" value="extract" checked><span><b data-t="menu.extract"></b><small class="hint" data-t="menu.extract.hint"></small></span></label>
-        <label class="preset"><input type="radio" name="preset" value="publish"><span><b data-t="menu.publish"></b><small class="hint" data-t="menu.publish.hint"></small></span></label>
-        <label class="preset"><input type="radio" name="preset" value="update"><span><b data-t="menu.update"></b><small class="hint" data-t="menu.update.hint"></small></span></label>
+    <section id="s-do" aria-labelledby="h-do">
+      <h2 id="h-do" data-t="menu.title"></h2>
+      <fieldset class="tiles" id="presets" aria-labelledby="h-do">
+        <label class="tile"><input type="radio" name="preset" value="analyse">
+          <svg class="ti" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11a8 8 0 1 0 16 0 8 8 0 1 0-16 0M21 21l-4.3-4.3"/></svg>
+          <span class="tt"><b data-t="menu.analyse"></b><small class="hint" data-t="menu.analyse.hint"></small></span>
+          <svg class="tk" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></label>
+        <label class="tile"><input type="radio" name="preset" value="extract" checked>
+          <svg class="ti" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+          <span class="tt"><b data-t="menu.extract"></b><small class="hint" data-t="menu.extract.hint"></small></span>
+          <svg class="tk" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></label>
+        <label class="tile"><input type="radio" name="preset" value="publish">
+          <svg class="ti" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 4.27l9 5.15M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16zM3.3 7l8.7 5 8.7-5M12 22V12"/></svg>
+          <span class="tt"><b data-t="menu.publish"></b><small class="hint" data-t="menu.publish.hint"></small></span>
+          <svg class="tk" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></label>
+        <label class="tile"><input type="radio" name="preset" value="update">
+          <svg class="ti" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16M8 16H3v5"/></svg>
+          <span class="tt"><b data-t="menu.update"></b><small class="hint" data-t="menu.update.hint"></small></span>
+          <svg class="tk" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></label>
       </fieldset>
-    </div>
-  </section>
+    </section>
 
-  <section id="s-options" aria-labelledby="h-opt">
-    <h2 id="h-opt" data-t="gui.options"></h2>
-    <div>
-      <fieldset class="checks" id="checks" aria-labelledby="h-opt">
-        <label><input type="checkbox" id="c-materials"><span data-t="ask.materials" data-split></span></label>
-        <label><input type="checkbox" id="c-models"><span data-t="ask.models" data-split></span></label>
-        <label><input type="checkbox" id="c-sounds"><span data-t="ask.sounds" data-split></span></label>
-        <label><input type="checkbox" id="c-others"><span data-t="ask.others" data-split></span></label>
-        <label><input type="checkbox" id="c-optimize"><span data-t="ask.optimize" data-split></span></label>
-        <label><input type="checkbox" id="c-compressBsp"><span data-t="ask.compressBsp" data-split></span></label>
-        <label><input type="checkbox" id="c-gma"><span data-t="ask.gma" data-split></span></label>
-        <label><input type="checkbox" id="c-incremental"><span data-t="ask.incremental" data-split></span></label>
-      </fieldset>
-    </div>
-  </section>
+    <section id="s-options">
+      <details id="opts">
+        <summary><span id="h-opt" data-t="gui.options"></span><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+        <fieldset class="checks" id="checks" aria-labelledby="h-opt">
+          <label><input type="checkbox" id="c-materials"><span data-t="ask.materials" data-split></span></label>
+          <label><input type="checkbox" id="c-models"><span data-t="ask.models" data-split></span></label>
+          <label><input type="checkbox" id="c-sounds"><span data-t="ask.sounds" data-split></span></label>
+          <label><input type="checkbox" id="c-others"><span data-t="ask.others" data-split></span></label>
+          <label><input type="checkbox" id="c-optimize"><span data-t="ask.optimize" data-split></span></label>
+          <label><input type="checkbox" id="c-compressBsp"><span data-t="ask.compressBsp" data-split></span></label>
+          <label><input type="checkbox" id="c-gma"><span data-t="ask.gma" data-split></span></label>
+          <label><input type="checkbox" id="c-incremental"><span data-t="ask.incremental" data-split></span></label>
+        </fieldset>
+      </details>
+    </section>
 
-  <section id="s-publish" aria-labelledby="h-pub" hidden>
-    <h2 id="h-pub" data-t="menu.publish"></h2>
-    <div class="fields">
-      <div><label for="p-title" data-t="pub.title" data-split></label><input id="p-title" type="text" autocomplete="off"></div>
-      <div><label for="p-description" data-t="pub.description" data-split></label><textarea id="p-description"></textarea></div>
-      <div><label for="p-tags" data-t="pub.tags" data-split></label><input id="p-tags" type="text" autocomplete="off"></div>
-      <div><label for="p-icon" data-t="pub.icon" data-split></label><input id="p-icon" type="text" autocomplete="off" spellcheck="false"></div>
-    </div>
-  </section>
+    <section id="s-publish" aria-labelledby="h-pub" hidden>
+      <h2 id="h-pub" data-t="menu.publish"></h2>
+      <div class="fields">
+        <div class="two">
+          <div><label for="p-title" data-t="pub.title" data-split></label><input id="p-title" type="text" autocomplete="off"></div>
+          <div><label for="p-icon" data-t="pub.icon" data-split></label><input id="p-icon" type="text" autocomplete="off" spellcheck="false"></div>
+        </div>
+        <div><label for="p-description" data-t="pub.description" data-split></label><textarea id="p-description"></textarea></div>
+        <div>
+          <span class="lbl" id="l-tags" data-t="pub.tags" data-main></span>
+          <input id="p-tags" type="hidden">
+          <div id="tags" class="chips" role="group" aria-labelledby="l-tags"></div>
+        </div>
+      </div>
+    </section>
 
-  <section id="s-where" aria-labelledby="h-where">
-    <h2 id="h-where" data-t="gui.folders"></h2>
-    <div class="fields">
-      <div><label for="game" data-t="gui.game" data-split></label><input id="game" type="text" autocomplete="off" spellcheck="false"></div>
-      <div><label for="out" data-t="gui.out" data-split></label><input id="out" type="text" autocomplete="off" spellcheck="false"></div>
-    </div>
-  </section>
+    <section id="s-where" aria-labelledby="h-where">
+      <h2 id="h-where" data-t="gui.folders"></h2>
+      <div class="two">
+        <div><label for="game" data-t="gui.game" data-split></label><input id="game" type="text" autocomplete="off" spellcheck="false"></div>
+        <div><label for="out" data-t="gui.out" data-split></label><input id="out" type="text" autocomplete="off" spellcheck="false"></div>
+      </div>
+    </section>
 
-  <div class="bar">
-    <button id="start" class="primary" type="button" data-t="gui.start"></button>
-    <p id="error" role="alert"></p>
+    <section id="s-log" hidden>
+      <details id="logbox">
+        <summary><span id="h-log" data-t="gui.log"></span><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+        <pre id="log" tabindex="0" aria-labelledby="h-log"></pre>
+      </details>
+    </section>
   </div>
 
-  <section id="s-run" aria-labelledby="h-run" hidden>
-    <h2 id="h-run" data-t="gui.running"></h2>
-    <div>
-      <p id="phase" class="phase" role="status"></p>
-      <progress id="bar" max="100"></progress>
-      <pre id="log" tabindex="0" aria-labelledby="h-run"></pre>
-      <div class="actions" id="result" hidden>
-        <button id="open-report" type="button" data-t="gui.openReport"></button>
-        <button id="open-folder" type="button" data-t="gui.openFolder"></button>
-        <button id="extract-now" type="button" class="primary" data-t="gui.extractNow"></button>
+  <aside class="side" aria-labelledby="h-sum">
+    <div class="panel">
+      <div id="s-sum">
+        <h2 id="h-sum" data-t="gui.summary"></h2>
+        <div class="mapl"><span class="tag" id="sum-kind" hidden></span><strong id="sum-map"></strong></div>
+        <div class="act"><b id="sum-act"></b><small class="hint" id="sum-hint"></small></div>
+        <ul class="todo" id="todo"></ul>
+        <div class="outp"><small class="hint" data-t="gui.out" data-main></small><code id="sum-out"></code></div>
       </div>
+
+      <div id="s-run" hidden>
+        <h2 id="h-run"></h2>
+        <div id="live">
+          <p id="phase" class="phase"><span id="phase-t" role="status"></span><span id="phase-p"></span></p>
+          <progress id="bar" max="100"></progress>
+        </div>
+        <div id="stats" class="stats" hidden>
+          <div class="stat" id="st-files"><b></b><small data-t="gui.stat.files"></small></div>
+          <div class="stat" id="st-size"><b></b><small data-t="gui.stat.size"></small></div>
+          <div class="stat" id="st-missing"><b></b><small data-t="gui.stat.missing"></small></div>
+          <div class="stat" id="st-warnings"><b></b><small data-t="gui.stat.warnings"></small></div>
+        </div>
+        <div class="actions" id="result" hidden>
+          <button id="extract-now" type="button" class="primary block" data-t="gui.extractNow"></button>
+          <button id="open-folder" type="button" class="primary block" data-t="gui.openFolder"></button>
+          <button id="open-report" type="button" class="block" data-t="gui.openReport"></button>
+        </div>
+      </div>
+
+      <p id="error" role="alert"></p>
+      <button id="start" class="primary block" type="button" data-t="gui.start"></button>
     </div>
-  </section>
+  </aside>
+  </div>
 </main>
 <script nonce="__NONCE__">
 (() => {
@@ -224,6 +330,11 @@ main { padding-bottom: 32px; }
   let S = null;
   let timer = null;
   let running = false;
+  // What the side panel shows: the summary of what Start will do ('idle'), the run, its result or its failure.
+  // A result is dropped from view ("stale") as soon as the form changes, and comes back with the next run.
+  let view = 'idle';
+  let stale = false;
+  let outKey = '';
 
   async function api(path, body) {
     const r = await fetch(path, {
@@ -252,13 +363,14 @@ main { padding-bottom: 32px; }
     if (!m) return [clean(s).replace(/\s*\?$/, ''), ''];
     return [m[1], /^-\s*=/.test(m[2]) ? '' : m[2]]; // "(- = none)" is how the console empties a field: here the field is just left empty
   }
+  // data-split: the label and its remark below it; data-main: the label alone.
   function texts() {
     for (const e of document.querySelectorAll('[data-t]')) {
       const raw = T[e.dataset.t] || e.dataset.t;
-      if (e.dataset.split === undefined) { e.textContent = clean(raw); continue; }
+      if (e.dataset.split === undefined && e.dataset.main === undefined) { e.textContent = clean(raw); continue; }
       const [main, hint] = split(raw);
       e.textContent = main;
-      if (hint) {
+      if (hint && e.dataset.split !== undefined) {
         const h = document.createElement('small');
         h.className = 'hint';
         h.textContent = hint;
@@ -273,33 +385,94 @@ main { padding-bottom: 32px; }
     f.hidden = false;
   }
 
-  function item(main, side, onclick) {
+  const kindOf = (name) => (/\.bsp$/i.test(name) ? 'BSP' : /\.vmf$/i.test(name) ? 'VMF' : '');
+  function item(main, side, onclick, kind) {
     const li = document.createElement('li');
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'item';
+    if (kind) {
+      const k = document.createElement('span');
+      k.className = 'tag';
+      k.textContent = kind;
+      b.append(k);
+    }
     const a = document.createElement('strong');
     a.textContent = main;
-    const s = document.createElement('span');
-    s.textContent = side;
-    b.append(a, s);
+    b.append(a);
+    if (side) {
+      const s = document.createElement('span');
+      s.className = 'ag';
+      s.textContent = side;
+      b.append(s);
+    }
     b.addEventListener('click', onclick);
     li.append(b);
     return li;
   }
 
+  // ----- the side panel -----
+  function paint(v) {
+    if (v !== view) {
+      if (v === 'running') $('logbox').open = true;
+      else if (v === 'done') $('logbox').open = false;
+    }
+    view = v;
+    $('s-sum').hidden = v !== 'idle';
+    $('s-run').hidden = v === 'idle';
+    $('live').hidden = v !== 'running';
+    $('stats').hidden = $('result').hidden = v !== 'done';
+    $('h-run').textContent = clean(T[v === 'running' ? 'gui.running' : v === 'done' ? 'gui.done' : 'gui.failed'] || '');
+    $('start').classList.toggle('primary', v === 'idle' || v === 'failed');
+    $('start').disabled = v === 'running';
+  }
+  // The form changed: a result or a failure shown is about the previous form.
+  function markStale() {
+    if (view !== 'done' && view !== 'failed') return;
+    stale = true;
+    $('error').textContent = '';
+    paint('idle');
+  }
+  function updateSummary() {
+    if (!S) return;
+    const name = $('map').value.trim().split(/[\\/]/).pop();
+    $('sum-map').textContent = name || clean(T['gui.noMap']);
+    $('sum-map').classList.toggle('muted', !name);
+    $('sum-kind').textContent = kindOf(name);
+    $('sum-kind').hidden = !kindOf(name);
+    const p = preset();
+    $('sum-act').textContent = clean(T['menu.' + p]);
+    $('sum-hint').textContent = clean(T['menu.' + p + '.hint']);
+    $('todo').replaceChildren(...(p === 'analyse' ? [] : CHECKS.filter((k) => $('c-' + k).checked).map((k) => {
+      const li = document.createElement('li');
+      li.textContent = split(T['ask.' + k] || k)[0];
+      return li;
+    })));
+    const out = $('out').value.trim();
+    const sep = S.cwd.includes('\\') ? '\\' : '/';
+    $('sum-out').textContent = out || (outKey ? S.cwd.replace(/[\\/]$/, '') + sep + outKey : S.cwd);
+  }
+
   // ----- map -----
   let mapTimer = null;
   let loadedKey = null;
+  function markRecent() {
+    const cur = $('map').value.trim();
+    for (const b of $('recent').querySelectorAll('button')) {
+      b.classList.toggle('on', b.dataset.file === cur);
+      b.setAttribute('aria-pressed', String(b.dataset.file === cur));
+    }
+  }
   async function checkMap() {
     const path = $('map').value.trim();
     const msg = $('map-msg');
     msg.className = 'msg';
-    if (!path) { msg.textContent = ''; return; }
+    if (!path) { msg.textContent = ''; outKey = ''; updateSummary(); return; }
     try {
       const r = await api('/api/map', { path });
-      if (r.error) { msg.textContent = r.error; msg.className = 'msg error'; return; }
+      if (r.error) { msg.textContent = r.error; msg.className = 'msg error'; outKey = ''; updateSummary(); return; }
       msg.textContent = '';
+      outKey = r.key;
       $('p-title').placeholder = r.key;
       if (r.key !== loadedKey) { // another map: its remembered details, or none, never the previous map's
         loadedKey = r.key;
@@ -307,15 +480,20 @@ main { padding-bottom: 32px; }
         $('p-description').value = r.publish.description || '';
         $('p-icon').value = r.publish.icon || '';
       }
+      updateSummary();
     } catch (e) { if (e instanceof TypeError) gone(); }
   }
   function selectMap(path) {
     $('map').value = path;
     $('browser').hidden = true;
     $('browse').setAttribute('aria-expanded', 'false');
+    markRecent();
+    markStale();
+    updateSummary();
     checkMap();
   }
-  $('map').addEventListener('input', () => { clearTimeout(mapTimer); mapTimer = setTimeout(checkMap, 300); });
+  $('map').addEventListener('input', () => { markRecent(); updateSummary(); clearTimeout(mapTimer); mapTimer = setTimeout(checkMap, 300); });
+  $('out').addEventListener('input', updateSummary);
 
   // ----- file browser -----
   let up = null;
@@ -327,7 +505,7 @@ main { padding-bottom: 32px; }
       up = r.up;
       $('up').disabled = up === null;
       const list = $('entries');
-      list.replaceChildren(...r.entries.map((e) => item(e.dir ? e.name + '/' : e.name, '', () => (e.dir ? loadDir(e.path) : selectMap(e.path)))));
+      list.replaceChildren(...r.entries.map((e) => item(e.dir ? e.name + '/' : e.name, '', () => (e.dir ? loadDir(e.path) : selectMap(e.path)), e.dir ? '' : kindOf(e.name))));
       if (r.error) { const li = document.createElement('li'); li.className = 'msg error'; li.textContent = r.error; list.prepend(li); }
     } catch (e) { if (e instanceof TypeError) gone(); }
   }
@@ -358,9 +536,42 @@ main { padding-bottom: 32px; }
     const analyse = preset() === 'analyse';
     for (const k of CHECKS) $('c-' + k).disabled = analyse;
     $('s-publish').hidden = analyse || !$('c-gma').checked;
+    updateSummary();
   }
   for (const r of document.querySelectorAll('input[name="preset"]')) r.addEventListener('change', applyPreset);
   for (const k of CHECKS) $('c-' + k).addEventListener('change', refresh);
+  document.querySelector('.form').addEventListener('input', markStale);
+  document.querySelector('.form').addEventListener('change', markStale);
+
+  // ----- tags: the workshop's list is closed, 2 at most -----
+  function chosenTags() {
+    return $('p-tags').value.split(',').map((x) => x.trim().toLowerCase()).filter((x) => S.validTags.includes(x));
+  }
+  function syncTags() {
+    const chosen = chosenTags();
+    for (const b of $('tags').children) {
+      const on = chosen.includes(b.dataset.tag);
+      b.setAttribute('aria-pressed', String(on));
+      b.disabled = !on && chosen.length >= 2;
+    }
+  }
+  function buildTags() {
+    $('tags').replaceChildren(...S.validTags.map((name) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'chip';
+      b.textContent = name;
+      b.dataset.tag = name;
+      b.addEventListener('click', () => {
+        const chosen = chosenTags();
+        $('p-tags').value = (chosen.includes(name) ? chosen.filter((x) => x !== name) : chosen.concat(name)).slice(0, 2).join(', ');
+        syncTags();
+        markStale();
+      });
+      return b;
+    }));
+    syncTags();
+  }
 
   // ----- run -----
   function form() {
@@ -385,13 +596,22 @@ main { padding-bottom: 32px; }
       $('start').disabled = false;
       return;
     }
-    $('s-run').hidden = false;
-    $('h-run').textContent = clean(T['gui.running']);
-    $('result').hidden = true;
+    stale = false;
+    running = true;
     $('log').textContent = '';
+    $('s-log').hidden = false;
+    $('phase-t').textContent = '';
+    $('phase-p').textContent = '';
     $('bar').removeAttribute('value');
-    $('s-run').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    paint('running');
     schedule(700);
+  }
+
+  function stat(k, value, flag) {
+    const e = $('st-' + k);
+    e.firstElementChild.textContent = value;
+    e.classList.toggle('bad', flag === 'bad');
+    e.classList.toggle('warn', flag === 'warn');
   }
 
   async function tick() {
@@ -401,30 +621,29 @@ main { padding-bottom: 32px; }
     const stick = log.scrollTop + log.clientHeight >= log.scrollHeight - 40;
     if (log.textContent !== j.log) log.textContent = j.log;
     if (stick) log.scrollTop = log.scrollHeight;
+    if (j.log) $('s-log').hidden = false;
     running = j.running;
-    $('start').disabled = j.running;
     notice(j.update);
-    if (j.running) {
-      $('s-run').hidden = false;
-      $('phase').textContent = j.phase;
+    const next = j.running ? 'running' : stale ? 'idle' : j.error ? 'failed' : j.outcome ? 'done' : 'idle';
+    paint(next);
+    if (next === 'running') {
+      $('phase-t').textContent = j.phase;
+      $('phase-p').textContent = j.pct === null ? '' : j.pct + ' %';
       if (j.pct === null) $('bar').removeAttribute('value'); else $('bar').value = j.pct;
+      $('error').textContent = '';
       schedule(700);
       return;
     }
-    $('phase').textContent = '';
-    if (j.error) {
-      $('h-run').textContent = clean(T['gui.failed']);
-      $('error').textContent = j.error;
-      $('bar').value = 0;
-      schedule(20000);
-      return;
-    }
-    if (j.outcome) {
-      $('h-run').textContent = clean(T['gui.done']);
-      $('bar').value = 100;
-      $('result').hidden = false;
-      $('open-folder').hidden = j.outcome.dryRun;
-      $('extract-now').hidden = !j.outcome.dryRun;
+    if (next === 'failed') $('error').textContent = j.error;
+    if (next === 'done') {
+      const o = j.outcome;
+      stat('files', o.files);
+      stat('size', o.size);
+      stat('missing', o.missing, o.missing > 0 ? 'bad' : '');
+      stat('warnings', o.warnings, o.warnings > 0 ? 'warn' : '');
+      $('open-folder').hidden = o.dryRun;
+      $('extract-now').hidden = !o.dryRun;
+      $('error').textContent = '';
     }
     schedule(20000); // also what tells the program the page is still there
   }
@@ -467,7 +686,14 @@ main { padding-bottom: 32px; }
     texts();
     $('ver').textContent = 'v' + S.version;
     $('out').placeholder = S.cwd;
-    $('recent').replaceChildren(...S.recent.map((m) => item(m.name, m.dir + ' · ' + m.ago, () => selectMap(m.file))));
+    $('recent').replaceChildren(...S.recent.map((m) => {
+      const li = item(m.name, m.dir + ' · ' + m.ago, () => selectMap(m.file), kindOf(m.name));
+      li.firstChild.dataset.file = m.file;
+      return li;
+    }));
+    markRecent();
+    paint(view);
+    updateSummary();
   }
   async function init() {
     if (!token) { fatal('MapScraper: open the link given by the program (--gui).'); return; }
@@ -475,6 +701,7 @@ main { padding-bottom: 32px; }
     render();
     $('game').value = S.game;
     $('p-tags').value = S.tags.join(', ');
+    buildTags();
     const first = S.initial || (S.recent[0] && S.recent[0].file) || '';
     if (first) selectMap(first);
     applyPreset();

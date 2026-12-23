@@ -132,6 +132,7 @@ fn the_page_is_served_and_the_api_is_closed_to_everything_else() {
     assert_eq!(state["t"]["gui.start"], "Start");
     assert!(state["t"]["ask.optimize"].as_str().unwrap().contains("2048"), "the texts are filled in");
     assert_eq!(state["presets"]["analyse"]["dryRun"], true);
+    assert!(state["validTags"].as_array().unwrap().contains(&json!("fun")), "the page draws its tag buttons from the workshop's list: {state}");
     assert_eq!((state["presets"]["publish"]["gma"].clone(), state["presets"]["extract"]["gma"].clone()), (json!(true), json!(false)));
     assert_eq!(Path::new(state["game"].as_str().unwrap()), s.game, "the game folder given is the one shown");
     assert_eq!(s.api("POST", "/api/open", json!({ "what": "report" })).0, 404, "nothing to open before a result");
@@ -169,6 +170,8 @@ fn an_analysis_then_an_extraction_then_a_gma_run_like_the_console() {
     assert!(job["log"].as_str().unwrap().contains("Analysis completed"), "{}", job["log"]);
     assert!(!job["phase"].as_str().unwrap().is_empty(), "the page is told the last step: {job}");
     assert_eq!((job["outcome"]["dryRun"].clone(), job["outcome"]["missing"].clone(), job["outcome"]["mapname"].clone()), (json!(true), json!(1), json!("climap")));
+    assert_eq!(job["outcome"]["files"], json!(2), "the result card counts the files: {job}");
+    assert!(job["outcome"]["size"].as_str().unwrap().ends_with(" KB"), "and gives their size as the console writes it: {job}");
     assert!(!s.tmp.path().join("out/climap/materials").exists(), "an analysis copies nothing");
 
     let (status, _) = s.api("POST", "/api/run", s.form(json!({})));

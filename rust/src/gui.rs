@@ -43,8 +43,8 @@ const DRIVES: &str = ":drives";
 
 /// The texts of the page: keys of the message catalogs.
 const LABELS: &[&str] = &[
-    "ask.compressBsp", "ask.gma", "ask.incremental", "ask.materials", "ask.models", "ask.optimize", "ask.others", "ask.sounds", "cli.latest", "cli.outdated", "game.invalid", "gui.browse", "gui.busy", "gui.closed", "gui.done", "gui.extractNow", "gui.failed", "gui.folders", "gui.game", "gui.map",
-    "gui.nothing", "gui.noToken", "gui.openFolder", "gui.openReport", "gui.options", "gui.out", "gui.quit", "gui.quitBusy", "gui.running", "gui.start", "gui.up", "map.choose", "menu.analyse", "menu.analyse.hint", "menu.extract",
+    "ask.compressBsp", "ask.gma", "ask.incremental", "ask.materials", "ask.models", "ask.optimize", "ask.others", "ask.sounds", "cli.latest", "cli.outdated", "game.invalid", "gui.browse", "gui.busy", "gui.closed", "gui.done", "gui.extractNow", "gui.failed", "gui.folders", "gui.game", "gui.log", "gui.map",
+    "gui.noMap", "gui.nothing", "gui.noToken", "gui.openFolder", "gui.openReport", "gui.options", "gui.out", "gui.quit", "gui.quitBusy", "gui.running", "gui.start", "gui.stat.files", "gui.stat.missing", "gui.stat.size", "gui.stat.warnings", "gui.summary", "gui.up", "map.choose", "menu.analyse", "menu.analyse.hint", "menu.extract",
     "menu.extract.hint", "menu.publish", "menu.publish.hint", "menu.title", "menu.update", "menu.update.hint", "pub.description", "pub.icon", "pub.tags", "pub.title",
 ];
 
@@ -390,6 +390,7 @@ fn state(sh: &Arc<Shared>) -> Resp {
             "initial": sh.initial,
             "cwd": cwd,
             "tags": base.tags,
+            "validTags": VALID_TAGS,
             "recent": recent,
             "presets": { "analyse": preset("analyse"), "extract": preset("extract"), "publish": preset("publish"), "update": preset("update") },
         }),
@@ -614,7 +615,7 @@ fn run_job(sh: &Arc<Shared>, prep: &Prepared, log: &Arc<Mutex<Vec<u8>>>) -> Resu
     let Some(result) = cli.run_map(&prep.job)? else { return Ok(None) };
     let r = &result.sum;
     Ok(Some(Outcome {
-        json: json!({ "mapname": r.mapname, "output": r.output_dir, "dryRun": prep.job.s.dry_run, "missing": r.missing.len(), "warnings": r.warnings.len() }),
+        json: json!({ "mapname": r.mapname, "output": r.output_dir, "dryRun": prep.job.s.dry_run, "missing": r.missing.len(), "warnings": r.warnings.len(), "files": r.stats.files, "size": cli.fmt.bytes(r.bytes.total as f64) }),
         report: result.reports.html,
         folder: PathBuf::from(&r.output_dir),
     }))
