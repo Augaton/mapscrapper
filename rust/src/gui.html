@@ -76,8 +76,8 @@ input[type="checkbox"], input[type="radio"] { width: 18px; height: 18px; margin:
 #entries { max-height: 280px; overflow: auto; }
 #entries li.msg { padding: 10px 14px; }
 
-.presets, .checks { border: 0; margin: 0; padding: 0; min-width: 0; }
-.preset, .checks label { display: grid; grid-template-columns: 18px minmax(0, 1fr); column-gap: 12px; align-items: start; margin: 0 -10px; padding: 11px 10px; border-radius: var(--r); font-size: 1rem; font-weight: 400; cursor: pointer; }
+.presets, .checks { border: 0; margin: -9px 0; padding: 0; min-width: 0; }
+.preset, .checks label { display: grid; grid-template-columns: 18px minmax(0, 1fr); column-gap: 12px; align-items: start; margin: 0 0 0 -10px; padding: 11px 10px; border-radius: var(--r); font-size: 1rem; font-weight: 400; cursor: pointer; }
 .preset input, .checks input { margin-top: 3px; }
 .preset b { display: block; font-weight: 600; }
 .preset:hover, .checks label:hover { background: var(--hover); }
@@ -85,7 +85,8 @@ input[type="checkbox"], input[type="radio"] { width: 18px; height: 18px; margin:
 .checks label:has(input:disabled) { opacity: .5; cursor: default; }
 .checks label:has(input:disabled):hover { background: transparent; }
 
-.msg { margin: 8px 0 0; min-height: 1.4em; color: var(--muted); font-size: .9rem; }
+.msg { margin: 8px 0 0; color: var(--muted); font-size: .9rem; }
+.msg:empty { margin: 0; }
 .msg.error, #error { color: var(--danger); font-weight: 600; }
 .bar { position: sticky; bottom: 0; z-index: 1; display: flex; align-items: center; gap: 20px; padding: 14px 0; background: var(--bg); border-top: 1px solid var(--line); }
 .bar p { margin: 0; font-size: .9rem; }
@@ -248,7 +249,8 @@ main { padding-bottom: 32px; }
   const clean = (s) => String(s).replace(/^[\p{Extended_Pictographic}️‍\s]+/u, '');
   function split(s) {
     const m = /^(.*?)\s*\??\s*\((.*)\)\s*$/.exec(clean(s));
-    return m ? [m[1], m[2]] : [clean(s).replace(/\s*\?$/, ''), ''];
+    if (!m) return [clean(s).replace(/\s*\?$/, ''), ''];
+    return [m[1], /^-\s*=/.test(m[2]) ? '' : m[2]]; // "(- = none)" is how the console empties a field: here the field is just left empty
   }
   function texts() {
     for (const e of document.querySelectorAll('[data-t]')) {

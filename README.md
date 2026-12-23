@@ -16,16 +16,23 @@
 <p align="center">
   <a href="https://github.com/Augaton/mapscrapper/releases/latest"><b>Download</b></a> ·
   <a href="#quick-start">Quick start</a> ·
+  <a href="#using-the-interface">Interface</a> ·
   <a href="#command-line">Command line</a> ·
   <a href="#security-and-privacy">Security</a> ·
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
-<p align="center"><img src="assets/screenshot-menu.png" width="640" alt="MapScraper start menu in a terminal: the actions on offer, then the list of recent maps"></p>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/gui-form-dark.png">
+    <img src="assets/gui-form-light.png" width="760" alt="MapScraper's interface in a browser: the map to choose among the recent ones, the action to run (analyse, extract, publish, update) and its options">
+  </picture>
+</p>
 
 MapScraper reads a map's `.vmf`, its compiled `.bsp`, or both, works out every material, texture, model, sound,
 soundscape, particle and misc file it needs, and copies them into a folder (and optionally a `.gma`) that is ready to be
-published. Whatever it cannot find is reported together with **who uses it**, down to the Hammer entity.
+published. Whatever it cannot find is reported together with **who uses it**, down to the Hammer entity. You drive it from a
+page in your browser or from the console.
 
 ## Why MapScraper
 
@@ -49,7 +56,7 @@ published. Whatever it cannot find is reported together with **who uses it**, do
    Windows also has `MapScraper-Setup.exe`, an installer that needs no administrator rights: it installs into
    `%LOCALAPPDATA%\Programs\MapScraper`, adds the Start menu entry (and, if you tick them, a Desktop shortcut and the right-click
    entry) and an *Installed apps* entry to uninstall. Your settings are kept on uninstall.
-2. **Windows:** double-click the exe (or the Start menu entry of the installer): the [graphical interface](#graphical-interface) opens in
+2. **Windows:** double-click the exe (or the Start menu entry of the installer): the [interface](#using-the-interface) opens in
    your browser. To use the console instead, start it from a terminal, or **drag a `.vmf` / `.bsp` onto the exe**. Settings can also add
    an *Extract with MapScraper* entry to the right-click menu of those files.
    **Linux:** `tar -xzf mapscraper-linux-x64.tar.gz`, then `./mapscraper --gui` for the interface, `./mapscraper` for the console menu
@@ -61,30 +68,53 @@ From source (a stable [Rust toolchain](https://rustup.rs), Windows or Linux): `c
 `~/.config/MapScraper/config.json` and the workshop cache in `~/.cache/MapScraper` (`XDG_CONFIG_HOME` / `XDG_CACHE_HOME` are honoured).
 The Explorer right-click menu, and `--compress-bsp` (it needs the Windows tool `bspzipplusplus.exe`), are Windows-only.
 
-## Graphical interface
+## Using the interface
 
-`mapscraper --gui` (and a double-click on the exe under Windows, where the console window closes once the page has opened) opens a page in your
-browser: the map (the ones you used last, a file browser, or a pasted path), what to do (analyse, extract, publish, update) with
-every option behind it, the workshop title / description / tags / icon, the game and output folders, then a live log and, at the
-end, buttons for the report and the output folder. It runs exactly the code of the console, so the files, the reports and what is
-remembered in `config.json` are the same. Watch mode, the optimiser on a folder and the settings stay in the console menu.
+Start it with `mapscraper --gui`, or double-click the exe under Windows (the console window closes once the page has opened). A page opens in your
+browser. It is served by the program itself, on your machine only: see [Security and privacy](#security-and-privacy).
 
-The page shows the step the run is in and, for the copy, the optimisation and the `.gma`, how far it is. The `FR` / `EN` buttons
-switch the language (remembered like `--lang`). A notice appears when a newer version is published: it is the update check of the
-console, the only network access, and `--no-check-updates` turns it off. Quitting during a run asks first, because it stops the run:
-files are written under a temporary name then renamed, so no truncated file is left, and the next run starts from a cleared folder.
+**Pick a map and what to do.** The map is one of those you used last, a file you browse to, or a path you paste. Then choose to analyse it
+(reports, nothing is copied), extract it, prepare its publication, or update an earlier extraction. Each choice sets the options below it, and
+you can tick them yourself.
 
-It is a small server that only listens on `127.0.0.1` (see *Security and privacy*), not a website: nothing leaves your machine.
-Quit with the button, or close the tab: the program ends by itself after three minutes without the page. If the browser does not
-open, the address to open is printed in the console, which then stays open. A double-click puts the results in `MapScraper` in your user folder
-instead of next to the program (the *Output folder* field chooses another).
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/gui-publish-dark.png">
+    <img src="assets/gui-publish-light.png" width="760" alt="The options of a publication, then the workshop title, description, tags and icon, and the game and output folders">
+  </picture>
+</p>
 
-## Walkthrough
+**Prepare the publication.** Building a `.gma` shows the workshop title, description, tags and icon, which are remembered per map for the next
+time. The game folder is found through Steam. The output goes to a folder named after the map, in the folder the program was started from
+(a double-click uses `MapScraper` in your user folder); the *Output folder* field chooses another.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/gui-result-dark.png">
+    <img src="assets/gui-result-light.png" width="760" alt="The end of an analysis: the log with the counts of materials and textures, the total size, the largest files and the missing files, then the buttons to open the report or to extract the map">
+  </picture>
+</p>
+
+**Follow the run.** The page shows the step the run is in and how far it is (the copy, the texture optimisation, the `.gma`), then the same summary
+as the console, with the files it could not find and who uses them. When it ends, buttons open the report and the output folder, and after an
+analysis one extracts the map right away.
+
+The interface runs exactly the code of the console, so the files, the reports and what is remembered in `config.json` are the same. It does not
+have the watch mode, the optimiser on a folder, the settings or the question above 1 GB (the log still says how much will be copied and where, and
+the free-space check stays). The `FR` / `EN` buttons switch the language, remembered like `--lang`. A notice appears when a newer version is
+published: it is the update check of the console, the only network access, and `--no-check-updates` turns it off. Quitting during a run asks first,
+because it stops the run: files are written under a temporary name then renamed, so none is left truncated, and the next run starts from a cleared
+folder. Quit with the button, or close the tab: the program ends by itself after three minutes without the page. If the browser does not open,
+the address to open is printed in the console.
+
+## In the console
 
 The menu offers analysis, extraction, publication, incremental update, watch mode, a one-question-per-option mode, the texture
 optimiser on any folder, and the settings. The map list holds the maps you used last, then the most recent VMFs of the same
 folders, then (if there is room) the newest compiled `.bsp` of the game's `maps` folder: a map you only have as a `.bsp` is one
 choice away.
+
+<p align="center"><img src="assets/screenshot-menu.png" width="640" alt="MapScraper start menu in a terminal: the actions on offer, then the list of recent maps"></p>
 
 <p align="center"><img src="assets/screenshot-analysis.png" width="820" alt="Result of an analysis of gm_construct: counts of materials, textures and models, total size, largest files and a hint about big textures"></p>
 
@@ -100,7 +130,7 @@ contains anything it did not create, so keep your workshop icon and other files 
 The publication questions (title, description, tags, a 512x512 `.jpg` icon) are remembered per map in `config.json`: the next
 publication of the same map is Enter four times. `-` empties the description or the icon.
 
-### Reports
+## Reports
 
 Every run writes `<mapname>_report.txt` and `<mapname>_report.html` (the HTML one is opened at the end of an interactive run;
 `--no-open` or Settings turn that off). The visual report has the sizes per category, the largest files, the workshop items
