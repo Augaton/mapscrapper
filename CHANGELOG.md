@@ -3,6 +3,11 @@
 Each release is a `## <version>` section below: the release workflow publishes that section as the release notes
 (see *Releasing* in the README).
 
+## Unreleased
+
+### Fixed
+- `--help` lists `--gma-from <folder>`, which only the README mentioned.
+
 ## 3.3.0 - 2026-12-23
 
 ### Changed
