@@ -329,6 +329,9 @@ fn help_prints_the_usage_and_exits_0() {
     assert_eq!(o.status.code(), Some(0));
     let out = text(&o.stdout);
     assert!(out.contains("Usage: mapscraper") && out.contains(&s.config.to_string_lossy().into_owned()) && out.contains("fun, roleplay"), "{out}");
+    for lang in ["en", "fr"] {
+        assert!(text(&s.run(&["--help", "--lang", lang], "").stdout).contains("mapscraper --gma-from <"), "{lang}");
+    }
 }
 
 #[test]
