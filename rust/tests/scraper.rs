@@ -295,6 +295,48 @@ fn the_bsp_step_reports_its_phase() {
 }
 
 #[test]
+fn compress_bsp_needs_no_tool_reports_its_progress_and_is_kept_by_incremental_runs() {
+    let f = feat();
+    f.w("scripts/soundscapes_other.txt", format!("\"t2.room\" {{ \"playlooping\" {{ \"wave\" \"amb/room.wav\" }} }}\n{}", "// filler\n".repeat(500)));
+    let seen = std::sync::Arc::new(std::sync::Mutex::new((0u64, 0u64)));
+    let out = f.out("out_lzma");
+    let run = || {
+        let mut o = ScraperOptions::new(&f.game);
+        o.bsp = Some(f.bsp_file.clone());
+        o.output_dir = Some(out.clone());
+        o.cache_dir = Some(f.cache.clone());
+        o.incremental = true;
+        o.compress_bsp = true;
+        o.threads = 1;
+        let s2 = seen.clone();
+        let cb = Callbacks { on_status: None, on_progress: Some(Box::new(move |p| *s2.lock().unwrap() = (p.done_bytes, p.total_bytes))) };
+        Scraper::new(o, T::new("en"), cb).unwrap().run().unwrap()
+    };
+    let bsp = out.join("maps/test2.bsp");
+    let r1 = run();
+    let c = r1.bsp_compression.clone().unwrap();
+    assert_eq!((c.after, c.tool.as_str()), (std::fs::metadata(&bsp).unwrap().len(), "LZMA"));
+    assert!(c.after < c.before && r1.warnings.iter().all(|w| !w.contains("bspzip")), "{:?}", r1.warnings);
+    let (done, total) = *seen.lock().unwrap();
+    assert!(done == total && total > 5000, "{done}/{total}");
+    let b = Bsp::open(&bsp).unwrap();
+    assert!(b.is_compressed().unwrap());
+    assert!(String::from_utf8_lossy(&b.pak().unwrap().read("scripts/soundscapes_other.txt").unwrap()).contains("t2.room"));
+
+    let r2 = run();
+    assert_eq!((r2.stats.written, r2.bsp_compression), (0, r1.bsp_compression));
+
+    // up to 3.3 the option without a bspzip left the BSP uncompressed, under a signature that says `true`
+    let state = f.out("out_lzma_state.json");
+    let text = std::fs::read_to_string(&state).unwrap();
+    assert!(text.contains("\\\"lzma\\\""), "{text}");
+    std::fs::write(&state, text.replace("\\\"lzma\\\"", "true")).unwrap();
+    std::fs::copy(&f.bsp_file, &bsp).unwrap();
+    assert_eq!(run().stats.written, 1);
+    assert!(Bsp::open(&bsp).unwrap().is_compressed().unwrap());
+}
+
+#[test]
 fn all_skins_copies_every_skin() {
     let f = feat();
     let (r, out) = f.scrape("out_allskins", |o| o.all_skins = true);

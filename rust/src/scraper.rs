@@ -144,8 +144,10 @@ pub struct ScraperOptions {
     pub from_workshop: bool,
     /// workshop ids (or "all") whose files must NOT be copied (required items instead)
     pub exclude_workshop: Vec<String>,
-    /// LZMA-compress the output BSP (needs bspzipplusplus)
+    /// LZMA-compress the output BSP
     pub compress_bsp: bool,
+    /// worker threads of that compression (0 = CPU count - 1, max 8)
+    pub threads: usize,
     /// texture optimisation settings applied after the run (for incremental mode); "off" by default
     pub optimize_sig: Option<String>,
     /// where the workshop index / extraction cache live
@@ -171,6 +173,7 @@ impl ScraperOptions {
             from_workshop: false,
             exclude_workshop: Vec::new(),
             compress_bsp: false,
+            threads: 0,
             optimize_sig: None,
             cache_dir: None,
             copy_threads: 4,
@@ -179,7 +182,7 @@ impl ScraperOptions {
     }
 }
 
-/// Progress of the copy step (what the status line shows).
+/// Progress of the copy or of the BSP compression (what the status line shows).
 #[derive(Clone, Debug, Default)]
 pub struct ProgressEvent {
     pub done_bytes: u64,
@@ -196,7 +199,8 @@ pub type ProgressFn = Box<dyn Fn(&ProgressEvent) + Send + Sync>;
 pub struct Callbacks {
     /// Name of the phase that starts (already translated).
     pub on_status: Option<StatusFn>,
-    /// Called from the copy threads, at most every 80 ms (and at the start and the end).
+    /// Progress of the copy, then of the BSP compression. Called from their threads, at most every 80 ms for the copy (and at
+    /// the start and the end), once per MiB for the compression.
     pub on_progress: Option<ProgressFn>,
 }
 
@@ -395,6 +399,7 @@ pub struct Scraper {
     exclude_all: bool,
     exclude_ids: HashSet<String>,
     compress_bsp: bool,
+    threads: usize,
     optimize_sig: String,
     cache_dir: Option<PathBuf>,
     copy_threads: usize,
@@ -677,6 +682,7 @@ impl Scraper {
             exclude_all: ex.iter().any(|s| s == "all"),
             exclude_ids: ex.into_iter().collect(),
             compress_bsp: o.compress_bsp,
+            threads: o.threads,
             optimize_sig,
             cache_dir: o.cache_dir,
             copy_threads: if o.copy_threads > 0 { o.copy_threads } else { 4 },

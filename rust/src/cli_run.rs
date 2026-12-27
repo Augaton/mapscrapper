@@ -443,6 +443,7 @@ impl Cli {
         o.from_workshop = s.from_workshop;
         o.exclude_workshop = s.exclude_workshop.clone();
         o.compress_bsp = s.compress_bsp;
+        o.threads = s.threads as usize;
         o.optimize_sig = Some(optimize_sig);
         let (st1, st2) = (status.clone(), status.clone());
         let (h1, h2) = (self.progress.clone(), self.progress.clone());

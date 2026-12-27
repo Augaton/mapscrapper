@@ -66,7 +66,7 @@ page in your browser or from the console.
 
 From source (a stable [Rust toolchain](https://rustup.rs), Windows or Linux): `cargo run --release --manifest-path rust/Cargo.toml -- map.vmf`. On Linux the settings live in
 `~/.config/MapScraper/config.json` and the workshop cache in `~/.cache/MapScraper` (`XDG_CONFIG_HOME` / `XDG_CACHE_HOME` are honoured).
-The Explorer right-click menu, and `--compress-bsp` (it needs the Windows tool `bspzipplusplus.exe`), are Windows-only.
+The Explorer right-click menu is Windows-only.
 
 ## Using the interface
 
@@ -95,7 +95,7 @@ time. The game folder is found through Steam. The output goes to a folder named 
   </picture>
 </p>
 
-**Follow the run.** The page shows the step the run is in and how far it is (the copy, the texture optimisation, the `.gma`), then four figures
+**Follow the run.** The page shows the step the run is in and how far it is (the copy, the BSP compression, the texture optimisation, the `.gma`), then four figures
 (files, size, missing files, warnings); the log, folded under the form, keeps the summary of the console, and the report says who uses each missing file.
 When it ends, buttons open the report and the output folder, and after an analysis one extracts the map right away. Changing anything in the form
 brings the summary back in place of the result.
@@ -188,8 +188,8 @@ Every on/off option has a `--no-<option>` form. `mapscraper --help` prints the s
 |---|---|
 | `--optimize-textures`, `--max-texture <px>` | re-encode big textures (see [Shrinking the addon](#shrinking-the-addon)) |
 | `--keep-normals` | never DXT-compress normal / bump maps, only cap their size |
-| `--threads <n>` | worker threads of the texture optimiser (default: CPU count − 1, max 8) |
-| `--compress-bsp` | LZMA-compress the BSP (typically −75 %). Needs `bspzipplusplus.exe` in `GarrysMod/bin[/win64]`; load the map once in game before publishing |
+| `--threads <n>` | worker threads of the texture optimiser and of the BSP compression (default: CPU count − 1, max 8) |
+| `--compress-bsp` | LZMA-compress the BSP (see [Shrinking the addon](#shrinking-the-addon)); load the map once in game before publishing |
 | `--optimize <folder>` | only run the texture optimiser on an existing folder |
 
 **Publishing**
@@ -317,8 +317,14 @@ texture ≥ 1 MB that is stored **uncompressed** or is **larger than `--max-text
 - animated textures, cubemaps, float / HDR and exotic formats are left untouched and listed in the report.
 
 The codec is built in (no VTFEdit needed) and writes VTF 7.2. It is lossy (typically 40 dB PSNR, invisible in game), so it is
-**off by default**. Together with `--compress-bsp` and `--exclude-workshop`, a 3.3 GB extraction of a large RP map shrinks to
-about 1.6 GB.
+**off by default**.
+
+`--compress-bsp` LZMA-compresses the BSP, which the engine reads as it is: its lumps, its game lump and the files of its pakfile, in
+the layout of `bspzip -repack -compress`. It is lossless and built in, on Windows and Linux: neither `bspzip` (the one of Garry's Mod
+cannot compress) nor BSPZIP++ is needed. Every block is decompressed and compared before it is kept. Sounds embedded in the BSP stay
+uncompressed, because the engine sometimes plays ADPCM waves badly from a compressed pakfile.
+
+With both and `--exclude-workshop`, a 3.3 GB extraction of a large RP map shrinks to about 1.6 GB.
 
 ## Security and privacy
 
@@ -361,7 +367,7 @@ node test/release.js                                       # the release logic (
 
 Source layout (`rust/src/`): `main.rs` + `cli.rs` / `cli_run.rs` (command line, menus, steps) · `scraper*.rs` (engine: `plan()` then
 `execute()`) · `ui.rs` (prompts, progress bar, colours) · `report.rs` (text + HTML reports) · `i18n.rs` + `i18n_catalog.rs` (English / French) ·
-`steam.rs` · `watch.rs` · `winshell.rs` · `bsp.rs` (BSP reader + pakfile writer) · `gma.rs` (GMA reader + workshop index) · `lzma.rs` (LZMA decoder) ·
+`steam.rs` · `watch.rs` · `winshell.rs` · `bsp.rs` (BSP reader + pakfile writer) · `bsp_compress.rs` (BSP compression) · `gma.rs` (GMA reader + workshop index) · `lzma.rs` (LZMA decoder) ·
 `publish.rs` (whitelist, `.gma` writer) · `vtf.rs` + `optimize.rs` (texture codec / optimiser) · `mdl.rs` · `pcf.rs` · `vpk.rs` · `kv.rs` · `keys.rs` ·
 `prefetch.rs` (parallel first open of big file lists) · `paths.rs` (where the settings and the cache live). Outside the crate:
 `scripts/release.js` (version and notes of a release) · `package.json` (only the version the installed programs read to check for updates) · `assets/` (logo and screenshots of this README).

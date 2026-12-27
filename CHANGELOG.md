@@ -3,6 +3,17 @@
 Each release is a `## <version>` section below: the release workflow publishes that section as the release notes
 (see *Releasing* in the README).
 
+## Unreleased
+
+### Added
+- **`--compress-bsp` is built in.** It no longer needs `bspzipplusplus.exe` and works on Linux too. It writes the layout of
+  `bspzip -repack -compress` (lumps, game lump, files of the pakfile), on several threads (`--threads`) and with a real progress, in the console and
+  in the interface. Every block is decompressed and compared before it is kept, and the sounds embedded in the BSP stay uncompressed, because the
+  engine sometimes plays ADPCM waves badly from a compressed pakfile.
+
+### Fixed
+- `--incremental`: a BSP left uncompressed because no `bspzip` was found is compressed at the next run, instead of being kept as it was.
+
 ## 3.3.1 - 2026-12-25
 
 ### Fixed

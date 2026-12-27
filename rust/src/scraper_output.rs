@@ -3,7 +3,9 @@
 
 use super::*;
 use crate::bsp::{pack_files, PackFile};
+use crate::bsp_compress::compress_bsp;
 use crate::crc32::crc32;
+use crate::optimize::worker_count;
 use std::io::Read;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -181,7 +183,8 @@ impl Scraper {
         let sig = J::Arr(vec![
             J::from(size),
             J::Num(mtime),
-            J::Bool(self.compress_bsp),
+            // not a mere `true`: up to 3.3 that also meant "asked for, but no bspzip was found"
+            if self.compress_bsp { "lzma".into() } else { J::Bool(false) },
             J::Arr(pack.iter().map(|(r, i)| J::Arr(vec![r.as_str().into(), i.size.into(), match i.tag { Tag::Crc(c) => J::Int(c as i64), Tag::Mtime(m) => J::Num(m) }])).collect()),
         ])
         .compact();
@@ -596,21 +599,21 @@ impl Scraper {
     }
 
     fn compress_output_bsp(&mut self, dest: &Path) -> Result<(), String> {
-        let before = fs::metadata(dest).map_err(|e| e.to_string())?.len();
-        let Some(tool) = self.find_tool(&["bspzipplusplus.exe"]).or_else(|| self.find_tool(&["bspzip.exe"])) else {
-            self.warn("warn.compressNoTool", &[]);
-            return Ok(());
+        let cb = self.callbacks.on_progress.as_deref();
+        let progress = |done_bytes: u64, total_bytes: u64| {
+            if let Some(cb) = cb {
+                cb(&ProgressEvent { done_bytes, total_bytes, ..Default::default() });
+            }
         };
-        let r = self.run_tool(&tool, &["-repack".as_ref(), "-compress".as_ref(), dest.as_os_str()], Duration::from_secs(600));
-        let after = fs::metadata(dest).map_err(|e| e.to_string())?.len();
-        let tool_name = tool.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        if !r.ok || after >= before {
-            let detail = format!("{}{}", tool_name, if r.ok { String::new() } else { format!(", exit {}: {}", r.status.map_or("null".to_string(), |s| s.to_string()), r.output) });
-            self.warn("warn.compressNothing", &[("detail", &detail)]);
-            return Ok(());
+        match compress_bsp(dest, dest, worker_count(self.threads), &progress) {
+            Ok((before, after)) if after < before => {
+                self.bsp_compression = Some(BspCompression { before, after, tool: "LZMA".to_string() });
+                self.note("note.bspCompressed", &[]);
+            }
+            Ok(_) => self.note("note.bspNoGain", &[]),
+            // the uncompressed BSP is as good as the source: ship it, and say so
+            Err(e) => self.warn("warn.compressFailed", &[("error", &e)]),
         }
-        self.bsp_compression = Some(BspCompression { before, after, tool: tool_name });
-        self.note("note.bspCompressed", &[]);
         Ok(())
     }
 }

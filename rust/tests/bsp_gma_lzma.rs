@@ -4,7 +4,8 @@
 mod fx;
 
 use fx::*;
-use mapscraper::bsp::{pack_files, Bsp, PackFile, Pak};
+use mapscraper::bsp::{pack_files, Bsp, PackFile, Pak, LUMP_GAME};
+use mapscraper::bsp_compress::compress_bsp;
 use mapscraper::crc32::crc32;
 use mapscraper::gma::{parse_header, read_gma, GmaError, WorkshopIndex};
 use mapscraper::lzma::{decompress_alone, decompress_raw, LzmaDecoder};
@@ -304,6 +305,108 @@ fn bsp_native_pakfile_writer_adds_and_replaces_entries_pak_last_or_not() {
         assert_eq!(b.texdata_strings().unwrap(), ["A/B"]); // other lumps untouched
         assert_eq!(b.static_props().unwrap(), [("models/a.mdl".to_string(), vec![2])]);
         assert_eq!(b.entities().unwrap().len(), 1);
+    }
+}
+
+/// A BSP with something to gain everywhere, and two lumps (HDR lighting, LDR lighting) that share their data.
+fn compressible_bsp(pak_last: bool) -> Vec<u8> {
+    let mut b = make_bsp(&BspSpec {
+        entities: (0..200).map(|_| vec![("classname", "prop_dynamic"), ("model", "models/props/dyn.mdl")]).collect(),
+        texdata: vec!["BRICK/WALL"; 100],
+        static_props: vec![("models/props/multi.mdl", 1), ("models/props/multi.mdl", 3)],
+        pak: vec![
+            ("materials/maps/m/cubemap.vtf", vec![7; 5000]),
+            ("sound/amb/adpcm.wav", vec![0; 5000]),
+            ("materials/tiny.vmt", s("x")),
+        ],
+        pak_last,
+    });
+    let entity_lump: [u8; 8] = b[8..16].try_into().unwrap();
+    for (lump, version) in [(8, 1u8), (53, 1)] {
+        b[8 + lump * 16..16 + lump * 16].copy_from_slice(&entity_lump);
+        b[16 + lump * 16] = version;
+    }
+    b[1032..1036].copy_from_slice(&77u32.to_le_bytes()); // map revision
+    b
+}
+
+#[test]
+fn compressed_bsp_holds_the_same_map_in_the_layout_of_valve() {
+    for pak_last in [true, false] {
+        let dir = tmp("compress");
+        let src = put(&dir, "src.bsp", &compressible_bsp(pak_last));
+        let dest = dir.join("out.bsp");
+        let seen = AtomicUsize::new(0);
+        let (before, after) = compress_bsp(&src, &dest, 2, &|done, total| {
+            assert!(done <= total);
+            seen.fetch_max(done as usize, Ordering::SeqCst);
+        })
+        .unwrap();
+        assert!(after < before / 3, "{before} -> {after}"); // the 5000 bytes of the sound stay
+        assert_eq!(std::fs::metadata(&dest).unwrap().len(), after);
+        assert!(seen.load(Ordering::SeqCst) > 10_000);
+
+        let (a, b) = (Bsp::open(&src).unwrap(), Bsp::open(&dest).unwrap());
+        assert!(b.is_compressed().unwrap());
+        for i in (0..64).filter(|&i| i != LUMP_GAME && i != 40) {
+            assert_eq!(a.read_lump(i).unwrap(), b.read_lump(i).unwrap(), "lump {i}");
+            assert_eq!(a.lumps[i].version, b.lumps[i].version);
+            assert_eq!(b.lumps[i].uncompressed as i32, if a.lumps[i].len > 0 { a.lumps[i].len } else { 0 });
+            assert_eq!(b.lumps[i].ofs % 4, 0);
+        }
+        assert_eq!((b.lumps[8].ofs, b.lumps[8].len), (b.lumps[53].ofs, b.lumps[53].len)); // still shared
+        assert_eq!(b.read(1032, 4).unwrap(), 77u32.to_le_bytes());
+
+        // game lump: real size kept, flag set, and an empty entry whose offset ends the last one
+        assert_eq!(b.static_props().unwrap(), [("models/props/multi.mdl".to_string(), vec![1, 3])]);
+        let g = b.read(b.lumps[LUMP_GAME].ofs as i64, 36).unwrap();
+        let word = |at: usize| i32::from_le_bytes(g[at..at + 4].try_into().unwrap());
+        assert_eq!((word(0), &g[4..8], g[8], &g[20..28], word(32)), (2, &b"prps"[..], 1, &[0u8; 8][..], 0));
+        assert_eq!(word(28), b.lumps[LUMP_GAME].ofs + b.lumps[LUMP_GAME].len);
+        assert!(word(16) > word(28) - word(12)); // filelen is the real size
+        assert_eq!(b.lumps[LUMP_GAME].uncompressed, 0);
+
+        // pakfile: LZMA entries, except the sound and what does not shrink
+        let raw = b.read(b.lumps[40].ofs as i64, b.lumps[40].len as i64).unwrap();
+        assert_eq!((raw[8], b.lumps[40].ofs % 2048, b.lumps[40].uncompressed), (14, 0, 0));
+        assert!(raw.windows(5000).any(|w| w == [0; 5000]));
+        let pak = b.pak().unwrap();
+        for n in a.pak().unwrap().names() {
+            assert_eq!(pak.read(n), a.pak().unwrap().read(n), "{n}");
+        }
+        assert_eq!((pak.size(), pak.damaged().len()), (3, 0));
+
+        // a compressed map can be packed again, and compressing it again changes nothing
+        let add = put(&dir, "new.txt", b"NEW CONTENT");
+        pack_files(&dest, &dir.join("packed.bsp"), &[PackFile { rel: "scripts/new.txt".into(), abs: add }]).unwrap();
+        let p = Bsp::open(&dir.join("packed.bsp")).unwrap();
+        assert_eq!(p.pak().unwrap().read("materials/maps/m/cubemap.vtf").unwrap(), [7; 5000]);
+        assert_eq!(p.static_props().unwrap(), b.static_props().unwrap());
+        let stamp = std::fs::read(&dest).unwrap();
+        assert_eq!(compress_bsp(&dest, &dest, 1, &|_, _| {}).unwrap(), (after, after));
+        assert_eq!(std::fs::read(&dest).unwrap(), stamp);
+    }
+}
+
+#[test]
+fn a_damaged_bsp_is_refused_by_the_compression_and_left_as_it_was() {
+    let good = compressible_bsp(true);
+    let at = |lump: usize| u32::from_le_bytes(good[8 + lump * 16..12 + lump * 16].try_into().unwrap()) as usize;
+    let (game, pak) = (at(LUMP_GAME), at(40));
+    for (name, offset, value, error) in [
+        ("lump past the end", 12 + 43 * 16, 0x7fff_ffffu32, "lump 43 outside the file"),
+        ("negative lump", 8 + 43 * 16, 0xffff_ff00, "lump 43 outside the file"),
+        ("game lump count", game, 5000, "damaged game lump"),
+        ("negative game lump count", game, 0xffff_ffff, "damaged game lump"),
+        ("game entry past the end", game + 12, 0x7fff_0000, "game lump entry outside the file"),
+        ("compressed game entry without an end", game + 8, 1, "damaged game lump"),
+        ("local header", pak, 0, "pakfile: bad local header for materials/maps/m/cubemap.vtf"),
+    ] {
+        let mut b = good.clone();
+        b[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+        let f = put(&tmp("compressbad"), "x.bsp", &b);
+        assert_eq!(compress_bsp(&f, &f, 1, &|_, _| {}).unwrap_err(), error, "{name}");
+        assert_eq!(std::fs::read(&f).unwrap(), b, "{name}");
     }
 }
 

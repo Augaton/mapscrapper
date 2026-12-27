@@ -21,13 +21,13 @@ const HEADER_SIZE: usize = 1036;
 const MAX_ENTRY: u32 = 1 << 29;
 
 // All the readers below stay inside buffers whose length was checked first; a short read yields 0 rather than a panic.
-fn u16le(b: &[u8], o: usize) -> u16 {
+pub(crate) fn u16le(b: &[u8], o: usize) -> u16 {
     b.get(o..o + 2).map_or(0, |s| u16::from_le_bytes([s[0], s[1]]))
 }
-fn u32le(b: &[u8], o: usize) -> u32 {
+pub(crate) fn u32le(b: &[u8], o: usize) -> u32 {
     b.get(o..o + 4).map_or(0, |s| u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
 }
-fn i32le(b: &[u8], o: usize) -> i32 {
+pub(crate) fn i32le(b: &[u8], o: usize) -> i32 {
     u32le(b, o) as i32
 }
 
@@ -407,26 +407,66 @@ pub struct PackFile {
     pub abs: std::path::PathBuf,
 }
 
-struct OldEntry {
-    central: Vec<u8>,
-    name: String,
-    csize: u32,
-    offset: u32,
+/// An entry of an existing pakfile: its central directory record as it is, and what is needed to find its content.
+pub(crate) struct OldEntry {
+    pub central: Vec<u8>,
+    pub name: String,
+    pub csize: u32,
+    pub offset: u32,
 }
 
-fn set_u16(b: &mut [u8], at: usize, v: u16) {
+pub(crate) fn set_u16(b: &mut [u8], at: usize, v: u16) {
     b[at..at + 2].copy_from_slice(&v.to_le_bytes());
 }
-fn set_u32(b: &mut [u8], at: usize, v: u32) {
+pub(crate) fn set_u32(b: &mut [u8], at: usize, v: u32) {
     b[at..at + 4].copy_from_slice(&v.to_le_bytes());
 }
-fn to_u32(v: usize, what: &str) -> Result<u32, String> {
+pub(crate) fn to_u32(v: usize, what: &str) -> Result<u32, String> {
     u32::try_from(v).map_err(|_| format!("The value of \"{what}\" is out of range."))
 }
 
 /// Buffer.from(name, 'latin1'): the low byte of every UTF-16 code unit.
 fn latin1_bytes(s: &str) -> Vec<u8> {
     s.encode_utf16().map(|u| u as u8).collect()
+}
+
+/// Central directory of a pakfile that is about to be rewritten: anything unusual is an error, not a guess.
+pub(crate) fn central_directory(zip: &[u8]) -> Result<Vec<OldEntry>, String> {
+    let mut old: Vec<OldEntry> = Vec::new();
+    match find_eocd(zip) {
+        Some(eocd) => {
+            let mut p = u32le(zip, eocd + 16) as usize;
+            for _ in 0..u16le(zip, eocd + 10) {
+                if p + 46 > zip.len() || u32le(zip, p) != 0x0201_4b50 {
+                    return Err("pakfile: corrupted central directory".to_string());
+                }
+                let nl = u16le(zip, p + 28) as usize;
+                let xl = u16le(zip, p + 30) as usize;
+                let cl = u16le(zip, p + 32) as usize;
+                if u16le(zip, p + 8) & 8 != 0 {
+                    return Err("pakfile: data descriptors are not supported".to_string());
+                }
+                let name = latin1(&zip[(p + 46).min(zip.len())..(p + 46 + nl).min(zip.len())]).replace('\\', "/").to_lowercase();
+                old.push(OldEntry { central: zip[p..(p + 46 + nl + xl + cl).min(zip.len())].to_vec(), name, csize: u32le(zip, p + 20), offset: u32le(zip, p + 42) });
+                p += 46 + nl + xl + cl;
+            }
+        }
+        None if zip.len() > 22 => return Err("pakfile: end of central directory not found".to_string()),
+        None => {}
+    }
+    Ok(old)
+}
+
+/// End-of-central-directory record: `cd_len` bytes of directory starting at `cd_at`.
+pub(crate) fn end_record(entries: usize, cd_len: usize, cd_at: usize) -> Result<[u8; 22], String> {
+    let n = u16::try_from(entries).map_err(|_| "pakfile: too many entries".to_string())?;
+    let mut end = [0u8; 22];
+    set_u32(&mut end, 0, 0x0605_4b50);
+    set_u16(&mut end, 8, n);
+    set_u16(&mut end, 10, n);
+    set_u32(&mut end, 12, to_u32(cd_len, "value")?);
+    set_u32(&mut end, 16, to_u32(cd_at, "value")?);
+    Ok(end)
 }
 
 /// Add / replace files in the pakfile of a BSP without any external tool.
@@ -439,29 +479,7 @@ pub fn pack_files(src: &Path, dest: &Path, files: &[PackFile]) -> Result<(i64, u
     let head = bsp.read(0, HEADER_SIZE as i64)?;
     let zip = if lump.len > 0 { bsp.read(lump.ofs as i64, lump.len as i64)? } else { Vec::new() };
 
-    // central directory of the existing pak
-    let mut old: Vec<OldEntry> = Vec::new();
-    match find_eocd(&zip) {
-        Some(eocd) => {
-            let mut p = u32le(&zip, eocd + 16) as usize;
-            for _ in 0..u16le(&zip, eocd + 10) {
-                if p + 46 > zip.len() || u32le(&zip, p) != 0x0201_4b50 {
-                    return Err("pakfile: corrupted central directory".to_string());
-                }
-                let nl = u16le(&zip, p + 28) as usize;
-                let xl = u16le(&zip, p + 30) as usize;
-                let cl = u16le(&zip, p + 32) as usize;
-                if u16le(&zip, p + 8) & 8 != 0 {
-                    return Err("pakfile: data descriptors are not supported".to_string());
-                }
-                let name = latin1(&zip[(p + 46).min(zip.len())..(p + 46 + nl).min(zip.len())]).replace('\\', "/").to_lowercase();
-                old.push(OldEntry { central: zip[p..(p + 46 + nl + xl + cl).min(zip.len())].to_vec(), name, csize: u32le(&zip, p + 20), offset: u32le(&zip, p + 42) });
-                p += 46 + nl + xl + cl;
-            }
-        }
-        None if zip.len() > 22 => return Err("pakfile: end of central directory not found".to_string()),
-        None => {}
-    }
+    let old = central_directory(&zip)?;
 
     // Map semantics: the last file wins, the first position stays
     let mut incoming: Vec<(String, &PackFile)> = Vec::new();
@@ -527,16 +545,8 @@ pub fn pack_files(src: &Path, dest: &Path, files: &[PackFile]) -> Result<(i64, u
         parts.push(data);
         central.push(c);
     }
-    if central.len() > 65535 {
-        return Err("pakfile: too many entries".to_string());
-    }
     let cd: Vec<u8> = central.concat();
-    let mut end = vec![0u8; 22];
-    set_u32(&mut end, 0, 0x0605_4b50);
-    set_u16(&mut end, 8, central.len() as u16);
-    set_u16(&mut end, 10, central.len() as u16);
-    set_u32(&mut end, 12, to_u32(cd.len(), "value")?);
-    set_u32(&mut end, 16, to_u32(pos, "value")?);
+    let end = end_record(central.len(), cd.len(), pos)?;
 
     // The pakfile is normally the last lump: replace it in place. Otherwise append the new one (old bytes become dead space).
     let size = bsp.size as i64;
