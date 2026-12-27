@@ -17,6 +17,8 @@ regex = "1"
 flate2 = "1"
 sha2 = "0.11"
 crc32fast = "1"
+# LZMA encoder only (the decoder is lzma.rs); default features off: pure Rust without unsafe, no xz / lzip
+lzma-rust2 = { version = "0.27", default-features = false, features = ["std", "encoder"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 

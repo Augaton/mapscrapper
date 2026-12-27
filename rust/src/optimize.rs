@@ -52,8 +52,8 @@ fn js_trim(s: &str) -> &str {
     s.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
 }
 
-/// Write next to the file, then rename over it: an interrupted run never leaves a truncated texture.
-fn replace_file(file: &Path, data: &[u8]) -> std::io::Result<()> {
+/// Write next to the file, then rename over it: an interrupted run (or a full disk) never leaves a truncated file.
+pub(crate) fn replace_file(file: &Path, data: &[u8]) -> std::io::Result<()> {
     let mut tmp = file.as_os_str().to_owned();
     tmp.push(".mstmp");
     let tmp = PathBuf::from(tmp);
@@ -183,11 +183,16 @@ pub struct OptimizeResult {
     pub threads: usize,
 }
 
+/// Threads for CPU-bound work: what was asked for, else CPU count - 1, max 8.
+pub fn worker_count(asked: usize) -> usize {
+    let cpus = std::thread::available_parallelism().map_or(1, usize::from);
+    if asked > 0 { asked } else { cpus.saturating_sub(1).clamp(1, 8) }
+}
+
 /// Re-encodes the textures of `dir` in place (only `*.vtf` files are touched).
 /// `on_progress(done, total, rel)` runs on the calling thread: once with `(0, total, "")`, then once per finished job.
 pub fn optimize_textures(dir: &Path, o: &Options, on_progress: &mut dyn FnMut(usize, usize, &str)) -> OptimizeResult {
-    let cpus = std::thread::available_parallelism().map_or(1, usize::from);
-    let threads = if o.threads > 0 { o.threads } else { 8.min(1.max(cpus.saturating_sub(1))) };
+    let threads = worker_count(o.threads);
     let mut res = OptimizeResult { threads, ..Default::default() };
     let t0 = Instant::now();
     let normals: Option<HashSet<String>> = o.keep_normals.then(|| o.normal_maps.clone().unwrap_or_else(|| collect_normal_maps(dir)));

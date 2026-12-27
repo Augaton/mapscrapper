@@ -17,6 +17,7 @@ pub mod vpk;
 pub mod ui;
 pub mod lzma;
 pub mod bsp;
+pub mod bsp_compress;
 pub mod gma;
 pub mod optimize;
 pub mod vtf;

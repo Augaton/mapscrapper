@@ -365,6 +365,7 @@ pub fn apply_preset(s: &Settings, preset: &str) -> Settings {
     if preset == "watch" {
         out.watch = true;
         out.gma = false;
+        out.compress_bsp = false; // a minute more after every compile, for a map that is not published yet
     }
     out
 }

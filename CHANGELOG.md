@@ -3,6 +3,27 @@
 Each release is a `## <version>` section below: the release workflow publishes that section as the release notes
 (see *Releasing* in the README).
 
+## Unreleased
+
+### Added
+- **`--compress-bsp` is built in.** It no longer needs `bspzipplusplus.exe` and works on Linux too. It writes the layout of
+  `bspzip -repack -compress` (lumps, game lump, files of the pakfile), on several threads (`--threads`) and with a real progress, in the console and
+  in the interface. Every block is decompressed and compared before it is kept, and the sounds embedded in the BSP stay uncompressed, because the
+  engine sometimes plays ADPCM waves badly from a compressed pakfile.
+- **Checks of the compiled map.** The summary and the reports say when the BSP has no lighting and when its cubemaps were never built.
+- **Repair of renamed maps.** The game looks for the cubemaps of a map under its current name, so a BSP renamed after `buildcubemaps` can lose its
+  reflections. An extraction now copies them under the new name in the BSP of the output, and says so; the source BSP is left as it is.
+- The `gmpublish` command that updates an addon already on the workshop is printed next to the one that creates it.
+- The summary suggests compressing a BSP of 8 MB or more that is not compressed.
+
+### Changed
+- The *watch* entry of the menu does not compress the BSP, even when the saved defaults ask for it: it would add to every compile. `--watch --compress-bsp` still does.
+
+### Fixed
+- Linux: the publishing command names `gmpublish_linux`, the tool Garry's Mod ships there, instead of `gmpublish.exe`.
+- Adding files to a BSP whose embedded files are not at the end of the file no longer leaves the old copy of them inside it (42 MB wasted on one map).
+- `--incremental`: a BSP left uncompressed because no `bspzip` was found is compressed at the next run, instead of being kept as it was.
+
 ## 3.3.1 - 2026-12-25
 
 ### Fixed
