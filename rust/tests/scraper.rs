@@ -295,6 +295,29 @@ fn the_bsp_step_reports_its_phase() {
 }
 
 #[test]
+fn a_bsp_without_lighting_or_with_missing_or_renamed_cubemaps_is_pointed_out() {
+    let f = feat();
+    let t = T::new("en");
+    let notes = |lit: Option<usize>, cubemaps: bool, pak: &[&str]| {
+        let mut b = make_bsp(&BspSpec { pak: pak.iter().map(|n| (*n, vec![1])).collect(), ..Default::default() });
+        for lump in lit.into_iter().chain(cubemaps.then_some(42)) {
+            b[8 + lump * 16..16 + lump * 16].copy_from_slice(&[0x0c, 4, 0, 0, 16, 0, 0, 0]); // any 16 bytes of the file
+        }
+        let bsp = f.w("maps/Lit.bsp", b);
+        run_with(&f.game, &f.cache, &f.out("out_lit"), None, Some(&bsp), |o| o.dry_run = true).unwrap().notes
+    };
+    assert_eq!(notes(None, false, &[]), [t.t("note.noLighting", &[])]);
+    assert_eq!(notes(Some(8), false, &[]), [""; 0]);
+    assert_eq!(notes(Some(53), true, &["materials/maps/lit/c0_-96_-12032.hdr.vtf"]), [""; 0]);
+    // the default cubemap of VBSP and the patched materials are there before buildcubemaps
+    assert_eq!(notes(Some(8), true, &["materials/maps/lit/cubemapdefault.vtf", "materials/maps/lit/brick/wall_1_2_3.vmt"]), [t.t("note.noCubemaps", &[])]);
+    let old = ["materials/maps/lit_v2/c1_2_3.vtf", "materials/maps/lit_v2/c-4_5_6.vtf"];
+    assert_eq!(notes(Some(8), true, &old), [t.t("note.cubemapsRenamed", &[("old", "lit_v2"), ("map", "lit")])]);
+    // rebuilt under the new name: what the old one left is harmless
+    assert_eq!(notes(Some(8), true, &[old[0], "materials/maps/lit/c1_2_3.vtf"]), [""; 0]);
+}
+
+#[test]
 fn compress_bsp_needs_no_tool_reports_its_progress_and_is_kept_by_incremental_runs() {
     let f = feat();
     f.w("scripts/soundscapes_other.txt", format!("\"t2.room\" {{ \"playlooping\" {{ \"wave\" \"amb/room.wav\" }} }}\n{}", "// filler\n".repeat(500)));

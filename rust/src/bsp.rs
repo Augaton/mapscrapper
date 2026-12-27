@@ -11,9 +11,12 @@ use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 
 pub const LUMP_ENTITIES: usize = 0;
+pub const LUMP_LIGHTING: usize = 8;
 pub const LUMP_GAME: usize = 35;
 pub const LUMP_PAKFILE: usize = 40;
+pub const LUMP_CUBEMAPS: usize = 42;
 pub const LUMP_TEXDATA_STRINGS: usize = 43;
+pub const LUMP_LIGHTING_HDR: usize = 53;
 const HEADER_SIZE: usize = 1036;
 
 // No file we parse out of a pakfile (VMT, MDL, script, PCF...) gets near this: a hostile header can claim 4 GiB, or hide a

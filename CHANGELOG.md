@@ -11,7 +11,16 @@ Each release is a `## <version>` section below: the release workflow publishes t
   in the interface. Every block is decompressed and compared before it is kept, and the sounds embedded in the BSP stay uncompressed, because the
   engine sometimes plays ADPCM waves badly from a compressed pakfile.
 
+- **Checks of the compiled map.** The summary and the reports say when the BSP has no lighting, when its cubemaps were never built, and when the map was
+  renamed after `buildcubemaps` (the game then looks for them under the new name, and reflections can be missing).
+- The `gmpublish` command that updates an addon already on the workshop is printed next to the one that creates it.
+- The summary suggests compressing a BSP of 8 MB or more that is not compressed.
+
+### Changed
+- The *watch* entry of the menu does not compress the BSP, even when the saved defaults ask for it: it would add to every compile. `--watch --compress-bsp` still does.
+
 ### Fixed
+- Linux: the publishing command names `gmpublish_linux`, the tool Garry's Mod ships there, instead of `gmpublish.exe`.
 - `--incremental`: a BSP left uncompressed because no `bspzip` was found is compressed at the next run, instead of being kept as it was.
 
 ## 3.3.1 - 2026-12-25

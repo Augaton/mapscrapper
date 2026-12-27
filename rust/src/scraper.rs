@@ -3,7 +3,7 @@
 //! Port of src/scraper.js; the algorithms (per-folder listings, caches, queues) are the same so that the output, the
 //! order of the lists and the messages are identical.
 
-use crate::bsp::{Bsp, Pak};
+use crate::bsp::{Bsp, Pak, LUMP_CUBEMAPS, LUMP_LIGHTING, LUMP_LIGHTING_HDR};
 use crate::gma::WorkshopIndex;
 use crate::i18n::T;
 use crate::keys as K;
@@ -100,6 +100,12 @@ fn skin_input_prefilter() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
     R.get_or_init(|| Regex::new(r"[,\x1b][sS][kK][iI][nN][,\x1b]").unwrap())
 }
+/// A cubemap made by `buildcubemaps`; the group is the name of the map.
+fn cubemap_re() -> &'static Regex {
+    static C: OnceLock<Regex> = OnceLock::new();
+    C.get_or_init(|| Regex::new(r"^materials/maps/([^/]+)/c-?\d+_-?\d+_-?\d+(?:\.hdr)?\.vtf$").expect("static pattern"))
+}
+
 fn has_letter(s: &str) -> bool {
     static R: OnceLock<Regex> = OnceLock::new();
     s.bytes().any(|b| b.is_ascii_alphabetic()) || (!s.is_ascii() && R.get_or_init(|| Regex::new(r"\p{L}").unwrap()).is_match(s))
@@ -1440,10 +1446,30 @@ impl Scraper {
                 self.note("note.bspOnly", &[("materials", &d.materials.to_string()), ("models", &d.models.to_string()), ("sounds", &d.sounds.to_string())]);
             }
         }
+        self.check_bsp(bsp);
         if older {
             self.note("note.bspOlder", &[]);
         }
         Ok(())
+    }
+
+    /// What is easily forgotten between the compile and the publication, and that only shows once in game.
+    fn check_bsp(&mut self, bsp: &Bsp) {
+        let empty = |i: usize| bsp.lumps[i].len <= 0;
+        if empty(LUMP_LIGHTING) && empty(LUMP_LIGHTING_HDR) {
+            self.note("note.noLighting", &[]);
+        }
+        if empty(LUMP_CUBEMAPS) {
+            return; // no env_cubemap in the map
+        }
+        // buildcubemaps stores them in the pakfile under the name the map had then, and the game looks under its current one
+        let built: BTreeSet<String> = self.pak.iter().flat_map(|p| p.names()).filter_map(|n| Some(cubemap_re().captures(n)?[1].to_string())).collect();
+        if built.is_empty() {
+            self.note("note.noCubemaps", &[]);
+        } else if !built.contains(&self.mapname) {
+            let (old, map) = (built.into_iter().collect::<Vec<_>>().join(", "), self.mapname.clone());
+            self.note("note.cubemapsRenamed", &[("old", &old), ("map", &map)]);
+        }
     }
 
     // ---------- classification ----------

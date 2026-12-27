@@ -147,6 +147,9 @@ materials/hina/climbing_wall_base_ao_2k.vtf
 The chain goes up to the Hammer entity (id, targetname, position: click the position in the HTML report to copy it, then
 *View > Go to Coordinates* in Hammer) or to the brush id.
 
+The compiled map is checked too: a BSP older than its VMF, without lighting, whose cubemaps were never built, or renamed after
+`buildcubemaps` (the game looks for them under the new name, and reflections can be missing) is pointed out before you publish it.
+
 ## Command line
 
 Give any option and no question is asked, which is what scripts want. Values can be written `--out dir` or `--out=dir`; an
@@ -296,7 +299,8 @@ It is only a suggestion: an excluded item becomes a *required item* of your addo
   **embedded in the BSP** by a built-in pakfile writer, with no `bspzip` needed (Garry's Mod's own `bspzip` currently bloats BSPs
   by tens of MB).
 - `addon.json` is written in the output folder; `--gma` builds the archive(s) natively (whitelist enforced, map first, optional
-  splitting). Publish with `gmpublish.exe create -icon icon.jpg -addon <file.gma>`: the command is printed at the end, with the
+  splitting). Publish with `gmpublish.exe create -icon icon.jpg -addon <file.gma>` (`gmpublish_linux` on Linux), or `update -id <id> -addon <file.gma>` for an
+  addon that is already on the workshop: the commands are printed at the end, with the
   path of your `--icon` when you gave one.
 - The workshop takes addons of **around 4 GB** (Garry's Mod wiki, *Steam Workshop Rules*) and asks authors not to upload
   multi-part addons. An archive above that is flagged with what makes it smaller: `--optimize-textures`, `--compress-bsp`,
