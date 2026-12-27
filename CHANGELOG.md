@@ -3,7 +3,7 @@
 Each release is a `## <version>` section below: the release workflow publishes that section as the release notes
 (see *Releasing* in the README).
 
-## Unreleased
+## 3.4.0 - 2026-12-27
 
 ### Added
 - **`--compress-bsp` is built in.** It no longer needs `bspzipplusplus.exe` and works on Linux too. It writes the layout of

@@ -244,7 +244,7 @@ checksum = "20067898f0c218545f6e00c366a15d9e266ef4214de13dd68923f4d57a62ce9f"
 
 [[package]]
 name = "mapscraper"
-version = "3.3.1"
+version = "3.4.0"
 dependencies = [
  "crc32fast",
  "flate2",
