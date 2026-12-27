@@ -3,7 +3,7 @@
 //! Port of src/scraper.js; the algorithms (per-folder listings, caches, queues) are the same so that the output, the
 //! order of the lists and the messages are identical.
 
-use crate::bsp::{Bsp, Pak, LUMP_CUBEMAPS, LUMP_LIGHTING, LUMP_LIGHTING_HDR};
+use crate::bsp::{Bsp, Pak, LUMP_LIGHTING, LUMP_LIGHTING_HDR};
 use crate::gma::WorkshopIndex;
 use crate::i18n::T;
 use crate::keys as K;
@@ -14,7 +14,7 @@ use crate::publish::is_gma_allowed;
 use crate::scraper_util::*;
 use crate::vpk::{load_stock_index, read_vpk_file, VpkEntry};
 use regex::Regex;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
@@ -100,10 +100,10 @@ fn skin_input_prefilter() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
     R.get_or_init(|| Regex::new(r"[,\x1b][sS][kK][iI][nN][,\x1b]").unwrap())
 }
-/// A cubemap made by `buildcubemaps`; the group is the name of the map.
+/// A cubemap made by `buildcubemaps`: the name of the map, then the one of the cubemap.
 fn cubemap_re() -> &'static Regex {
     static C: OnceLock<Regex> = OnceLock::new();
-    C.get_or_init(|| Regex::new(r"^materials/maps/([^/]+)/c-?\d+_-?\d+_-?\d+(?:\.hdr)?\.vtf$").expect("static pattern"))
+    C.get_or_init(|| Regex::new(r"^materials/maps/([^/]+)/(c-?\d+_-?\d+_-?\d+)(?:\.hdr)?\.vtf$").expect("static pattern"))
 }
 
 fn has_letter(s: &str) -> bool {
@@ -475,6 +475,10 @@ pub struct Scraper {
     /// files we create in the output dir
     generated: OMap<Generated>,
     packed: Vec<String>,
+    /// Cubemaps of a map renamed after buildcubemaps, as `(entry of the pakfile, name under which the game looks for it)`.
+    cubemap_copies: Vec<(String, String)>,
+    /// The name the map had then.
+    cubemap_old: String,
     not_gma_allowed: Vec<String>,
     bsp_info: Option<BspInfo>,
     bsp_plan: Option<BspPlan>,
@@ -749,6 +753,8 @@ impl Scraper {
             pack_list: OSet::new(),
             generated: OMap::new(),
             packed: Vec::new(),
+            cubemap_copies: Vec::new(),
+            cubemap_old: String::new(),
             not_gma_allowed: Vec::new(),
             bsp_info: None,
             bsp_plan: None,
@@ -1459,17 +1465,42 @@ impl Scraper {
         if empty(LUMP_LIGHTING) && empty(LUMP_LIGHTING_HDR) {
             self.note("note.noLighting", &[]);
         }
-        if empty(LUMP_CUBEMAPS) {
-            return; // no env_cubemap in the map
+        // buildcubemaps stores the cubemaps in the pakfile under the name the map had then, and the game looks under its current one
+        // (a damaged lump only costs this check, not the analysis)
+        let needed: HashSet<String> = bsp.cubemap_names().unwrap_or_default().into_iter().collect();
+        let mut built: BTreeMap<&str, HashSet<&str>> = BTreeMap::new();
+        let names: Vec<&str> = self.pak.iter().flat_map(|p| p.names()).collect();
+        for n in &names {
+            if let Some((_, [dir, cube])) = cubemap_re().captures(n).map(|c| c.extract()) {
+                if needed.contains(cube) {
+                    built.entry(dir).or_default().insert(cube);
+                }
+            }
         }
-        // buildcubemaps stores them in the pakfile under the name the map had then, and the game looks under its current one
-        let built: BTreeSet<String> = self.pak.iter().flat_map(|p| p.names()).filter_map(|n| Some(cubemap_re().captures(n)?[1].to_string())).collect();
         if built.is_empty() {
-            self.note("note.noCubemaps", &[]);
-        } else if !built.contains(&self.mapname) {
-            let (old, map) = (built.into_iter().collect::<Vec<_>>().join(", "), self.mapname.clone());
-            self.note("note.cubemapsRenamed", &[("old", &old), ("map", &map)]);
+            if !needed.is_empty() {
+                self.note("note.noCubemaps", &[]);
+            }
+            return;
         }
+        let present = built.remove(self.mapname.as_str()).unwrap_or_default();
+        let lacking = |cubes: &HashSet<&str>| cubes.iter().filter(|c| !present.contains(*c)).count();
+        // renamed more than once: the name that has the most of what is missing
+        let Some((old, cubes)) = built.iter().max_by_key(|(_, cubes)| lacking(cubes)).filter(|(_, cubes)| lacking(cubes) > 0) else { return };
+        let (from, to) = (format!("materials/maps/{old}/"), format!("materials/maps/{}/", self.mapname));
+        let has: HashSet<&str> = names.iter().copied().collect();
+        self.cubemap_copies = names
+            .iter()
+            .filter_map(|n| {
+                let file = n.strip_prefix(&from)?;
+                let cube = file.strip_suffix(".vtf")?;
+                let cube = cube.strip_suffix(".hdr").unwrap_or(cube);
+                let second = format!("{to}{file}");
+                (cube == "cubemapdefault" || cubes.contains(cube)).then_some(())?;
+                (!has.contains(second.as_str())).then(|| (n.to_string(), second))
+            })
+            .collect();
+        self.cubemap_old = old.to_string();
     }
 
     // ---------- classification ----------
