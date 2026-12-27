@@ -11,9 +11,12 @@ use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 
 pub const LUMP_ENTITIES: usize = 0;
+pub const LUMP_LIGHTING: usize = 8;
 pub const LUMP_GAME: usize = 35;
 pub const LUMP_PAKFILE: usize = 40;
+pub const LUMP_CUBEMAPS: usize = 42;
 pub const LUMP_TEXDATA_STRINGS: usize = 43;
+pub const LUMP_LIGHTING_HDR: usize = 53;
 const HEADER_SIZE: usize = 1036;
 
 // No file we parse out of a pakfile (VMT, MDL, script, PCF...) gets near this: a hostile header can claim 4 GiB, or hide a
@@ -201,6 +204,12 @@ impl Bsp {
             break;
         }
         Ok(props.into_vec())
+    }
+
+    /// File names (`c<x>_<y>_<z>`, no extension) of the cubemaps the engine asks for: one per env_cubemap.
+    pub fn cubemap_names(&self) -> Result<Vec<String>, String> {
+        let lump = self.read_lump(LUMP_CUBEMAPS)?;
+        Ok(lump.chunks_exact(16).map(|s| format!("c{}_{}_{}", i32le(s, 0), i32le(s, 4), i32le(s, 8))).collect())
     }
 
     /// Embedded pakfile (an owned copy: the caller keeps it next to the BSP).
@@ -469,11 +478,20 @@ pub(crate) fn end_record(entries: usize, cd_len: usize, cd_at: usize) -> Result<
     Ok(end)
 }
 
+/// The offsets the game lump holds (absolute, unlike everything else in a lump), as `(where in the file, offset)`.
+fn game_offsets(bsp: &Bsp) -> Result<Vec<(i64, i64)>, String> {
+    let l = bsp.lumps[LUMP_GAME];
+    let count = i32le(&bsp.read(l.ofs as i64, 4.min(l.len as i64))?, 0).max(0) as i64;
+    let dir = bsp.read(l.ofs as i64, (4 + count * 16).min(l.len as i64))?;
+    Ok((12..dir.len().saturating_sub(3)).step_by(16).map(|at| (l.ofs as i64 + at as i64, i32le(&dir, at) as i64)).collect())
+}
+
 /// Add / replace files in the pakfile of a BSP without any external tool.
-/// Existing entries are carried over byte for byte; new ones are stored uncompressed.
+/// Existing entries are carried over byte for byte; new ones are stored uncompressed. `copies` lists existing entries to
+/// have under a second name too, as `(existing, second name)`, both lowercase: they are not counted in the result.
 /// `dest` may not be the same file as `src`. Returns `(added, replaced)`; like the JS, `added` goes negative when the
 /// old pakfile listed a name twice and a new file replaces both.
-pub fn pack_files(src: &Path, dest: &Path, files: &[PackFile]) -> Result<(i64, usize), String> {
+pub fn pack_files(src: &Path, dest: &Path, files: &[PackFile], copies: &[(String, String)]) -> Result<(i64, usize), String> {
     let bsp = Bsp::open(src)?;
     let lump = bsp.lumps[LUMP_PAKFILE];
     let head = bsp.read(0, HEADER_SIZE as i64)?;
@@ -499,19 +517,44 @@ pub fn pack_files(src: &Path, dest: &Path, files: &[PackFile]) -> Result<(i64, u
     let mut central: Vec<Vec<u8>> = Vec::new();
     let mut pos = 0usize;
     let mut replaced = 0usize;
+    // offsets of the local header, of the content, and of its end
+    let find = |e: &OldEntry| {
+        let o = e.offset as usize;
+        if o + 30 > zip.len() || u32le(&zip, o) != 0x0403_4b50 {
+            return Err(format!("pakfile: bad local header for {}", e.name));
+        }
+        let data = (o + 30 + u16le(&zip, o + 26) as usize + u16le(&zip, o + 28) as usize).min(zip.len());
+        Ok((o, data, (data + e.csize as usize).min(zip.len())))
+    };
     for e in &old {
         if at.contains_key(&e.name) {
             replaced += 1;
             continue;
         }
-        let o = e.offset as usize;
-        if o + 30 > zip.len() || u32le(&zip, o) != 0x0403_4b50 {
-            return Err(format!("pakfile: bad local header for {}", e.name));
-        }
-        let end = o + 30 + u16le(&zip, o + 26) as usize + u16le(&zip, o + 28) as usize + e.csize as usize;
-        let local = zip[o..end.min(zip.len())].to_vec();
+        let (o, _, end) = find(e)?;
+        let local = zip[o..end].to_vec();
         let mut c = e.central.clone();
         set_u32(&mut c, 42, to_u32(pos, "value")?);
+        pos += local.len();
+        parts.push(local);
+        central.push(c);
+    }
+    for (from, to) in copies {
+        let e = old.iter().rfind(|e| e.name == *from).ok_or_else(|| format!("pakfile: no entry {from}"))?;
+        let (o, data, end) = find(e)?;
+        let name = latin1_bytes(to);
+        let nl = u16::try_from(name.len()).map_err(|_| "The value of \"value\" is out of range.".to_string())?;
+        // same content, same compression: only the name changes, and the extra fields (padding) go away
+        let mut local = zip[o..o + 30].to_vec();
+        set_u16(&mut local, 26, nl);
+        set_u16(&mut local, 28, 0);
+        local.extend_from_slice(&name);
+        local.extend_from_slice(&zip[data..end]);
+        let mut c = e.central[..46].to_vec();
+        set_u16(&mut c, 28, nl);
+        set_u32(&mut c, 30, 0); // extra and comment lengths
+        set_u32(&mut c, 42, to_u32(pos, "value")?);
+        c.extend_from_slice(&name);
         pos += local.len();
         parts.push(local);
         central.push(c);
@@ -548,16 +591,37 @@ pub fn pack_files(src: &Path, dest: &Path, files: &[PackFile]) -> Result<(i64, u
     let cd: Vec<u8> = central.concat();
     let end = end_record(central.len(), cd.len(), pos)?;
 
-    // The pakfile is normally the last lump: replace it in place. Otherwise append the new one (old bytes become dead space).
+    // The new pakfile goes at the end of the file. What follows the old one (usually nothing) moves down over it, by a multiple
+    // of 4 to stay aligned. If something shares bytes with it, nothing moves and the old pakfile becomes dead space.
     let size = bsp.size as i64;
-    let others_end = bsp.lumps.iter().enumerate().filter(|(i, l)| *i != LUMP_PAKFILE && l.len > 0).map(|(_, l)| l.ofs as i64 + l.len as i64);
-    let pak_is_last = lump.len > 0 && others_end.into_iter().all(|e| e <= lump.ofs as i64) && lump.ofs as i64 + lump.len as i64 + 4 >= size;
-    let keep = if pak_is_last { lump.ofs as i64 } else { size };
-    let pad = (4 - keep.rem_euclid(4)) % 4;
+    let (pak_at, pak_end) = (lump.ofs as i64, lump.ofs as i64 + lump.len as i64);
+    let game = game_offsets(&bsp)?;
+    let others = || bsp.lumps.iter().enumerate().filter(|(i, l)| *i != LUMP_PAKFILE && l.len > 0).map(|(_, l)| (l.ofs as i64, l.ofs as i64 + l.len as i64));
+    let apart = lump.len > 0
+        && pak_end <= size
+        && others().all(|(from, to)| to <= pak_at || from >= pak_end)
+        && game.iter().all(|&(at, ofs)| if at >= pak_end { ofs == 0 || ofs >= pak_end } else { ofs <= pak_at });
+    let mut tail = if apart { bsp.read(pak_end, size - pak_end)? } else { Vec::new() };
+    if tail.len() <= 4 && others().all(|(_, to)| to <= pak_at) {
+        tail.clear(); // mere padding
+    }
+    let (keep, shift) = if apart { (pak_at, (pak_end - pak_at) / 4 * 4) } else { (size, 0) };
+    let gap = if tail.is_empty() { 0 } else { pak_end - shift - keep };
+    let end_of_rest = keep + gap + tail.len() as i64;
+    let pad = (4 - end_of_rest.rem_euclid(4)) % 4;
 
     let to_i32 = |v: i64| i32::try_from(v).map_err(|_| "The value of \"value\" is out of range.".to_string());
     let mut hdr = head;
-    hdr[8 + LUMP_PAKFILE * 16..12 + LUMP_PAKFILE * 16].copy_from_slice(&to_i32(keep + pad)?.to_le_bytes());
+    if !tail.is_empty() {
+        for (i, l) in bsp.lumps.iter().enumerate().filter(|(_, l)| l.ofs as i64 >= pak_end) {
+            hdr[8 + i * 16..12 + i * 16].copy_from_slice(&to_i32(l.ofs as i64 - shift)?.to_le_bytes());
+        }
+        for &(at, ofs) in game.iter().filter(|(at, ofs)| *at >= pak_end && *ofs >= pak_end) {
+            let at = (at - pak_end) as usize;
+            tail[at..at + 4].copy_from_slice(&to_i32(ofs - shift)?.to_le_bytes());
+        }
+    }
+    hdr[8 + LUMP_PAKFILE * 16..12 + LUMP_PAKFILE * 16].copy_from_slice(&to_i32(end_of_rest + pad)?.to_le_bytes());
     hdr[12 + LUMP_PAKFILE * 16..16 + LUMP_PAKFILE * 16].copy_from_slice(&to_i32((pos + cd.len() + 22) as i64)?.to_le_bytes());
 
     let mut out = std::io::BufWriter::with_capacity(1 << 20, File::create(dest).map_err(|e| format!("{e}, open '{}'", dest.display()))?);
@@ -574,6 +638,8 @@ pub fn pack_files(src: &Path, dest: &Path, files: &[PackFile]) -> Result<(i64, u
         out.write_all(&chunk[..n]).map_err(io)?;
         done += n as i64;
     }
+    out.write_all(&vec![0u8; gap as usize]).map_err(io)?;
+    out.write_all(&tail).map_err(io)?;
     out.write_all(&vec![0u8; pad as usize]).map_err(io)?;
     for b in &parts {
         out.write_all(b).map_err(io)?;

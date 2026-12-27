@@ -2,7 +2,7 @@
 //! cleanup and the state file.
 
 use super::*;
-use crate::bsp::{pack_files, PackFile};
+use crate::bsp::{pack_files, Bsp, PackFile};
 use crate::bsp_compress::compress_bsp;
 use crate::crc32::crc32;
 use crate::optimize::worker_count;
@@ -180,14 +180,17 @@ impl Scraper {
         pack.sort_by(|a, b| js_cmp(&a.0, &b.0));
         let (size, mtime) = fs::metadata(&src).map(|m| (m.len(), mtime_ms(&m))).unwrap_or((0, 0.0));
         let dest = self.output_dir.join(&rel);
-        let sig = J::Arr(vec![
+        let mut sig = vec![
             J::from(size),
             J::Num(mtime),
             // not a mere `true`: up to 3.3 that also meant "asked for, but no bspzip was found"
             if self.compress_bsp { "lzma".into() } else { J::Bool(false) },
             J::Arr(pack.iter().map(|(r, i)| J::Arr(vec![r.as_str().into(), i.size.into(), match i.tag { Tag::Crc(c) => J::Int(c as i64), Tag::Mtime(m) => J::Num(m) }])).collect()),
-        ])
-        .compact();
+        ];
+        if !self.cubemap_copies.is_empty() {
+            sig.push(self.cubemap_old.as_str().into());
+        }
+        let sig = J::Arr(sig).compact();
         let kept = self.prev_state.as_ref().and_then(|p| p.bsp.as_ref()).is_some_and(|b| b.sig.as_deref() == Some(sig.as_str())) && is_file(&dest);
         self.bsp_plan = Some(BspPlan { rel: rel.clone(), src, size, dest, sig, kept, pack: pack.into_iter().map(|(r, i)| (r, i.abs)).collect() });
         self.copied.add(&rel);
@@ -513,10 +516,29 @@ impl Scraper {
     }
 
     fn execute_bsp(&mut self) -> Result<(), String> {
-        let Some(b) = self.bsp_plan.take() else { return Ok(()) };
-        let r = self.execute_bsp_plan(&b);
-        self.bsp_plan = Some(b);
-        r
+        if let Some(b) = self.bsp_plan.take() {
+            let r = self.execute_bsp_plan(&b);
+            self.bsp_plan = Some(b);
+            r?;
+        }
+        self.report_cubemaps();
+        Ok(())
+    }
+
+    /// Says what became of the cubemaps of a renamed map. The BSP that was written answers, so that neither a BSP kept from a
+    /// previous run nor one that could not be repacked is said to be fixed when it is not.
+    fn report_cubemaps(&mut self) {
+        if self.cubemap_copies.is_empty() {
+            return;
+        }
+        let fixed = |dest: &Path| Bsp::open(dest).and_then(|b| b.pak()).is_ok_and(|p| self.cubemap_copies.iter().all(|(_, to)| p.has(to)));
+        let key = match &self.bsp_plan {
+            Some(_) if self.dry_run => "note.cubemapsWillFix",
+            Some(b) if fixed(&b.dest) => "note.cubemapsFixed",
+            _ => "note.cubemapsRenamed",
+        };
+        let (old, map, n) = (self.cubemap_old.clone(), self.mapname.clone(), self.cubemap_copies.len().to_string());
+        self.note(key, &[("old", &old), ("map", &map), ("n", &n)]);
     }
 
     fn execute_bsp_plan(&mut self, b: &BspPlan) -> Result<(), String> {
@@ -559,11 +581,15 @@ impl Scraper {
     }
 
     fn build_bsp(&mut self, b: &BspPlan, work: &Path, names: &[String]) -> Result<(), String> {
-        if !b.pack.is_empty() {
+        if !b.pack.is_empty() || !self.cubemap_copies.is_empty() {
             let files: Vec<PackFile> = b.pack.iter().map(|(r, a)| PackFile { rel: r.clone(), abs: a.clone() }).collect();
             // native pakfile writer: no external tool needed
-            match pack_files(&b.src, work, &files) {
+            match pack_files(&b.src, work, &files, &self.cubemap_copies) {
                 Ok(_) => self.packed = names.to_vec(),
+                // only the cubemaps were to be copied, which bspzip cannot do: report_cubemaps() says that they were not
+                Err(_) if b.pack.is_empty() => {
+                    let _ = fs::remove_file(work);
+                }
                 Err(e) => {
                     // unusual pakfile: fall back to Valve's tool (bspzipplusplus first: GMod's own bspzip bloats the BSP)
                     let _ = fs::remove_file(work);

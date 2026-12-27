@@ -294,6 +294,123 @@ fn the_bsp_step_reports_its_phase() {
     assert_eq!(seen.first().unwrap(), &t.t("phase.indexing", &[]));
 }
 
+fn content(name: &str) -> Vec<u8> {
+    format!("content of {name} ").repeat(40).into_bytes()
+}
+
+/// maps/Lit.bsp: lit, with the given pakfile and one env_cubemap at each position.
+fn lit_bsp(f: &Feat, lit: Option<usize>, cubemaps: &[[i32; 3]], pak: &[&str]) -> PathBuf {
+    let mut b = make_bsp(&BspSpec { pak: pak.iter().map(|n| (*n, content(n))).collect(), pak_last: false, ..Default::default() });
+    let mut lump = |i: usize, data: &[u8]| {
+        let at = b.len() as u32;
+        b[8 + i * 16..12 + i * 16].copy_from_slice(&at.to_le_bytes());
+        b[12 + i * 16..16 + i * 16].copy_from_slice(&(data.len() as u32).to_le_bytes());
+        b.extend_from_slice(data);
+    };
+    if let Some(i) = lit {
+        lump(i, &[1; 16]);
+    }
+    let samples: Vec<u8> = cubemaps.iter().flat_map(|[x, y, z]| [*x, *y, *z, 6]).flat_map(i32::to_le_bytes).collect();
+    lump(42, &samples);
+    f.w("maps/Lit.bsp", b)
+}
+
+#[test]
+fn a_bsp_without_lighting_or_with_missing_or_renamed_cubemaps_is_pointed_out() {
+    let f = feat();
+    let t = T::new("en");
+    let notes = |lit: Option<usize>, cubemaps: &[[i32; 3]], pak: &[&str]| {
+        let bsp = lit_bsp(&f, lit, cubemaps, pak);
+        run_with(&f.game, &f.cache, &f.out("out_lit"), None, Some(&bsp), |o| o.dry_run = true).unwrap().notes
+    };
+    let will_fix = |old: &str, n: &str| t.t("note.cubemapsWillFix", &[("old", old), ("map", "lit"), ("n", n)]);
+    let two = [[1, 2, 3], [-4, 5, 6]];
+    assert_eq!(notes(None, &[], &[]), [t.t("note.noLighting", &[])]);
+    assert_eq!(notes(Some(8), &[], &[]), [""; 0]);
+    assert_eq!(notes(Some(53), &[[0, -96, -12032]], &["materials/maps/lit/c0_-96_-12032.hdr.vtf"]), [""; 0]);
+    // the default cubemap of VBSP and the patched materials are there before buildcubemaps
+    assert_eq!(notes(Some(8), &two, &["materials/maps/lit/cubemapdefault.vtf", "materials/maps/lit/brick/wall_1_2_3.vmt"]), [t.t("note.noCubemaps", &[])]);
+    let old = ["materials/maps/lit_v2/c1_2_3.vtf", "materials/maps/lit_v2/c-4_5_6.vtf"];
+    assert_eq!(notes(Some(8), &two, &old), [will_fix("lit_v2", "2")]);
+    // rebuilt under the new name: what the old one left is harmless
+    assert_eq!(notes(Some(8), &two, &[old[0], old[1], "materials/maps/lit/c1_2_3.vtf", "materials/maps/lit/c-4_5_6.vtf"]), [""; 0]);
+    // renamed twice: the name that has the most of them, whatever else it holds
+    assert_eq!(notes(Some(8), &two, &["materials/maps/lit_v1/c1_2_3.vtf", "materials/maps/lit_v1/c9_9_9.vtf", old[0], old[1], "materials/maps/lit_v3/c1_2_3.vtf"]), [will_fix("lit_v2", "2")]);
+}
+
+#[test]
+fn the_cubemaps_of_a_renamed_map_are_copied_under_its_current_name() {
+    let f = feat();
+    let t = T::new("en");
+    let pak = [
+        "materials/maps/lit_v2/c1_2_3.vtf",
+        "materials/maps/lit_v2/c1_2_3.hdr.vtf",
+        "materials/maps/lit_v2/c-4_5_6.vtf",
+        "materials/maps/lit_v2/c-4_5_6.hdr.vtf",
+        "materials/maps/lit_v2/cubemapdefault.vtf",
+        "materials/maps/lit_v2/c7_7_7.vtf", // no env_cubemap there
+        "materials/maps/lit_v2/brick/wall_1_2_3.vmt",
+        "materials/maps/lit/c1_2_3.vtf", // there already: must not be replaced
+    ];
+    let src = lit_bsp(&f, Some(8), &[[1, 2, 3], [-4, 5, 6]], &pak);
+    let source = std::fs::read(&src).unwrap();
+    let out = f.out("out_renamed");
+    let run = |change: &dyn Fn(&mut ScraperOptions)| {
+        run_with(&f.game, &f.cache, &out, None, Some(&src), |o| {
+            o.incremental = true;
+            change(o);
+        })
+        .unwrap()
+    };
+    let vars = [("old", "lit_v2"), ("map", "lit"), ("n", "4")];
+    let fixed = [t.t("note.cubemapsFixed", &vars)];
+    let r = run(&|_| {});
+    assert_eq!((r.notes.as_slice(), r.warnings.len(), r.packed.len()), (&fixed[..], 0, 0));
+    assert_eq!(std::fs::read(&src).unwrap(), source, "the BSP of the game folder is never touched");
+
+    let bsp = out.join("maps/lit.bsp");
+    let check = || {
+        let p = Bsp::open(&bsp).unwrap().pak().unwrap();
+        for n in pak {
+            assert_eq!(p.read(n).unwrap(), content(n));
+        }
+        for file in ["c1_2_3.hdr.vtf", "c-4_5_6.vtf", "c-4_5_6.hdr.vtf", "cubemapdefault.vtf"] {
+            assert_eq!(p.read(&format!("materials/maps/lit/{file}")).unwrap(), content(&format!("materials/maps/lit_v2/{file}")));
+        }
+        assert_eq!(p.size(), pak.len() + 4);
+    };
+    check();
+    let r = run(&|_| {});
+    assert_eq!((r.stats.written, r.notes.as_slice()), (0, &fixed[..]), "kept by an incremental run");
+    let r = run(&|o| o.compress_bsp = true);
+    assert!(r.notes.contains(&fixed[0]) && r.bsp_compression.is_some(), "{:?}", r.notes);
+    check();
+
+    // the output is what gets published: scraping it again finds nothing left to fix
+    let again = f.w("maps/Lit.bsp", std::fs::read(&bsp).unwrap());
+    let r = run_with(&f.game, &f.cache, &f.out("out_again"), None, Some(&again), |o| o.dry_run = true).unwrap();
+    assert!(r.notes.is_empty(), "{:?}", r.notes);
+}
+
+#[test]
+fn cubemaps_that_cannot_be_copied_are_not_said_to_be_fixed() {
+    let f = feat();
+    let src = lit_bsp(&f, Some(8), &[[1, 2, 3]], &["materials/maps/lit_v2/c1_2_3.vtf"]);
+    let mut b = std::fs::read(&src).unwrap();
+    let cd = b.windows(4).position(|w| w == [0x50, 0x4b, 1, 2]).unwrap();
+    b[cd + 8] = 8; // a data descriptor: the pakfile can be read, not rewritten
+    std::fs::write(&src, &b).unwrap();
+    let r = run_with(&f.game, &f.cache, &f.out("out_stuck"), None, Some(&src), |_| {}).unwrap();
+    assert_eq!(r.notes, [T::new("en").t("note.cubemapsRenamed", &[("old", "lit_v2"), ("map", "lit")])]);
+    assert_eq!(std::fs::read(f.out("out_stuck/maps/lit.bsp")).unwrap(), b);
+
+    // a cubemap lump that says it is compressed and is not: the check is skipped, the map is still extracted
+    let src = lit_bsp(&f, Some(8), &[[i32::from_le_bytes(*b"LZMA"), 100, 5], [-1, -1, -1]], &["materials/maps/lit_v2/c1_2_3.vtf"]);
+    assert!(Bsp::open(&src).unwrap().cubemap_names().is_err());
+    let r = run_with(&f.game, &f.cache, &f.out("out_damaged"), None, Some(&src), |_| {}).unwrap();
+    assert!(r.notes.is_empty() && has(&f.out("out_damaged"), "maps/lit.bsp"), "{:?}", r.notes);
+}
+
 #[test]
 fn compress_bsp_needs_no_tool_reports_its_progress_and_is_kept_by_incremental_runs() {
     let f = feat();

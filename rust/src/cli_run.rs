@@ -16,6 +16,8 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// From this size on, the summary says that an uncompressed BSP can be compressed.
+const BIG_BSP: u64 = 8 << 20;
 
 // The figlet "Standard" rendering of "MapScraper" (figlet is a JS library: rendered once, kept as text).
 const BANNER: [&str; 6] = [
@@ -194,7 +196,7 @@ impl Cli {
 
     // ---------- output ----------
 
-    fn print_sizes(&self, r: &Summary, will_optimize: bool) {
+    fn print_sizes(&self, r: &Summary, will_optimize: bool, will_compress: bool) {
         let (t, c) = (&self.t, self.ui.colors);
         let b = &r.bytes;
         let cats: Vec<String> = [("textures", "🖼️ ", b.textures), ("models", "📐", b.models), ("materials", "🧱", b.materials), ("sounds", "🔊", b.sounds), ("bsp", "🗺️ ", b.bsp), ("particles", "✨", b.particles), ("other", "📄", b.other)]
@@ -213,6 +215,9 @@ impl Cli {
             let sum: u64 = r.big_textures.iter().map(|f| f.size).sum();
             self.log(&format!("\n{}", c.yellow(&t.t("sum.bigTextures", &[("n", &r.big_textures.len().to_string()), ("size", &self.b(sum))]))));
         }
+        if !will_compress && b.bsp >= BIG_BSP && r.bsp.as_ref().is_some_and(|i| !i.compressed) {
+            self.log(&format!("\n{}", c.yellow(&t.t("sum.bigBsp", &[("size", &self.b(b.bsp))]))));
+        }
     }
 
     fn addon_line(&self, a: &crate::scraper::WsEntry) -> String {
@@ -221,7 +226,7 @@ impl Cli {
         format!("{:>6} {} {}  {}  {}", a.files, self.t.t("sum.filesWord", &[]), size, link, a.name)
     }
 
-    fn print_summary(&self, r: &Summary, will_optimize: bool) {
+    fn print_summary(&self, r: &Summary, will_optimize: bool, will_compress: bool) {
         let (t, c) = (&self.t, self.ui.colors);
         let s = &r.stats;
         let n = |v: u64| v.to_string();
@@ -261,7 +266,7 @@ impl Cli {
         if !r.stock.is_empty() {
             self.log(&format!("  💿 {}", c.gray(&t.t("sum.stock", &[("n", &r.stock.len().to_string())]))));
         }
-        self.print_sizes(r, will_optimize);
+        self.print_sizes(r, will_optimize, will_compress);
 
         if let Some(d) = r.diff.as_ref().filter(|d| !d.added.is_empty() || !d.removed.is_empty() || !d.changed.is_empty()) {
             let vars = [("added", n(d.added.len() as u64)), ("addedSize", self.b(d.added_bytes)), ("removed", n(d.removed.len() as u64)), ("removedSize", self.b(d.removed_bytes)), ("changed", n(d.changed.len() as u64))];
@@ -415,11 +420,15 @@ impl Cli {
             self.log(&c.yellow(&format!("  {}", t.t("gma.tooBig", &[("file", &name), ("size", &self.b(a.size)), ("limit", &self.b(WORKSHOP_LIMIT))]))));
         }
         let parent = Path::new(gamepath).parent().filter(|p| !p.as_os_str().is_empty()).map(Path::to_path_buf).unwrap_or_default();
-        let gmpublish = lossy(&parent.join("bin").join("gmpublish.exe"));
+        let gmpublish = lossy(&parent.join("bin").join(if cfg!(windows) { "gmpublish.exe" } else { "gmpublish_linux" }));
         self.log(&c.gray(&format!("  {}", t.t("gma.publish", &[]))));
         let icon = if icon.is_empty() { "icon.jpg" } else { icon };
         for a in &res.archives {
             self.log(&c.gray(&format!("   \"{}\" create -icon \"{}\" -addon \"{}\"", gmpublish, icon, lossy(&a.file))));
+        }
+        self.log(&c.gray(&format!("  {}", t.t("gma.update", &[]))));
+        for a in &res.archives {
+            self.log(&c.gray(&format!("   \"{}\" update -id <id> -addon \"{}\" -changes \"...\"", gmpublish, lossy(&a.file))));
         }
         Ok(res)
     }
@@ -494,7 +503,7 @@ impl Cli {
         stop(&status);
         let result = result?;
         if !quiet {
-            self.print_summary(&result, s.optimize_textures && !s.dry_run);
+            self.print_summary(&result, s.optimize_textures && !s.dry_run, s.compress_bsp);
         }
 
         let (mut opt_res, mut gma_res) = (None, None);

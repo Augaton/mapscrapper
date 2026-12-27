@@ -185,7 +185,9 @@ fn an_analysis_then_an_extraction_then_a_gma_run_like_the_console() {
     assert_eq!(status, 202);
     let job = s.finished();
     assert_eq!(job["error"], Value::Null, "{job}");
-    assert!(job["log"].as_str().unwrap().contains("gmpublish"), "{}", job["log"]);
+    let log = job["log"].as_str().unwrap();
+    let tool = if cfg!(windows) { "gmpublish.exe" } else { "gmpublish_linux" };
+    assert!(log.contains(&format!("{tool}\" create -icon")) && log.contains(&format!("{tool}\" update -id")), "{log}");
 
     // what the console remembers after a run, the interface remembers too
     let (_, state) = s.api("GET", "/api/state", json!(null));

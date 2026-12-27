@@ -89,8 +89,8 @@ fn presets_menu_eligibility_and_language() {
     assert_eq!((apply_preset(&base, "analyse").dry_run, apply_preset(&base, "extract").dry_run), (true, false));
     let p = apply_preset(&base, "publish");
     assert!(p.optimize_textures && p.compress_bsp && p.gma);
-    let w = apply_preset(&Settings { gma: true, ..base.clone() }, "watch");
-    assert!(w.incremental && w.watch && !w.gma);
+    let w = apply_preset(&Settings { gma: true, compress_bsp: true, ..base.clone() }, "watch");
+    assert!(w.incremental && w.watch && !w.gma && !w.compress_bsp);
     assert!(apply_preset(&base, "update").incremental);
     assert!(wants_menu(&args(&["a.vmf"]), true), "drag & drop");
     assert!(!wants_menu(&args(&["a.vmf", "--gma"]), true), "scripted");
