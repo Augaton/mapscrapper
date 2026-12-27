@@ -147,8 +147,12 @@ materials/hina/climbing_wall_base_ao_2k.vtf
 The chain goes up to the Hammer entity (id, targetname, position: click the position in the HTML report to copy it, then
 *View > Go to Coordinates* in Hammer) or to the brush id.
 
-The compiled map is checked too: a BSP older than its VMF, without lighting, whose cubemaps were never built, or renamed after
-`buildcubemaps` (the game looks for them under the new name, and reflections can be missing) is pointed out before you publish it.
+The compiled map is checked too: a BSP older than its VMF, without lighting, or whose cubemaps were never built is pointed out before you
+publish it.
+
+**Renamed maps.** `buildcubemaps` stores the cubemaps under the name the map has at that time, and the game looks for them under its current name: a
+BSP renamed afterwards can lose its reflections. An extraction repairs it by itself: the BSP of the output holds the cubemaps the map asks for under both
+names (the materials of the map keep pointing to the old one), and the source BSP is left as it is. The summary says when this was done.
 
 ## Command line
 

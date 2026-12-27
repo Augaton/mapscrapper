@@ -294,7 +294,7 @@ fn bsp_native_pakfile_writer_adds_and_replaces_entries_pak_last_or_not() {
         let add = put(&dir, "new.txt", b"NEW CONTENT");
         let repl = put(&dir, "old.txt", b"REPLACED");
         let dest = dir.join("out.bsp");
-        let r = pack_files(&src, &dest, &[PackFile { rel: "maps/x_particles.txt".into(), abs: add }, PackFile { rel: "scripts/old.txt".into(), abs: repl }]).unwrap();
+        let r = pack_files(&src, &dest, &[PackFile { rel: "maps/x_particles.txt".into(), abs: add }, PackFile { rel: "scripts/old.txt".into(), abs: repl }], &[]).unwrap();
         assert_eq!(r, (1, 1));
         let b = Bsp::open(&dest).unwrap();
         let pak = b.pak().unwrap();
@@ -328,6 +328,43 @@ fn compressible_bsp(pak_last: bool) -> Vec<u8> {
     }
     b[1032..1036].copy_from_slice(&77u32.to_le_bytes()); // map revision
     b
+}
+
+#[test]
+fn packing_leaves_no_dead_space_when_the_pakfile_is_not_the_last_lump() {
+    for (len, pak_last) in [(5000, false), (5001, false), (5002, false), (5003, false), (5001, true)] {
+        let dir = tmp("deadspace");
+        let bytes = make_bsp(&BspSpec {
+            entities: vec![vec![("classname", "worldspawn")]],
+            texdata: vec!["A/B"],
+            static_props: vec![("models/a.mdl", 2)],
+            pak: vec![("materials/keep.vtf", vec![9; len])],
+            pak_last,
+        });
+        let (src, dest) = (put(&dir, "src.bsp", &bytes), dir.join("out.bsp"));
+        pack_files(&src, &dest, &[], &[("materials/keep.vtf".into(), "materials/twin.vtf".into())]).unwrap();
+        let added = std::fs::metadata(&dest).unwrap().len() as usize - bytes.len();
+        assert!((len..len + 200).contains(&added), "{added} bytes more for a copy of {len}");
+        let (a, b) = (Bsp::open(&src).unwrap(), Bsp::open(&dest).unwrap());
+        for i in (0..64).filter(|&i| i != LUMP_GAME && i != 40) {
+            assert_eq!(a.read_lump(i).unwrap(), b.read_lump(i).unwrap(), "lump {i}");
+            assert_eq!(b.lumps[i].ofs % 4, 0);
+        }
+        assert_eq!(b.static_props().unwrap(), [("models/a.mdl".to_string(), vec![2])]); // its offset in the file is absolute
+        assert_eq!(b.pak().unwrap().read("materials/twin.vtf").unwrap(), vec![9; len]);
+    }
+
+    // a lump that shares bytes with the pakfile: nothing moves
+    let mut bytes = make_bsp(&BspSpec { texdata: vec!["A/B"], pak: vec![("materials/keep.vtf", vec![9; 5000])], pak_last: false, ..Default::default() });
+    let pak: [u8; 4] = bytes[8 + 40 * 16..12 + 40 * 16].try_into().unwrap();
+    bytes[8 + 20 * 16..12 + 20 * 16].copy_from_slice(&(u32::from_le_bytes(pak) + 60).to_le_bytes());
+    bytes[12 + 20 * 16..16 + 20 * 16].copy_from_slice(&100u32.to_le_bytes());
+    let dir = tmp("shared");
+    let (src, dest) = (put(&dir, "src.bsp", &bytes), dir.join("out.bsp"));
+    pack_files(&src, &dest, &[], &[]).unwrap();
+    let out = Bsp::open(&dest).unwrap();
+    assert_eq!((out.read_lump(20).unwrap(), out.texdata_strings().unwrap()), (vec![9; 100], vec!["A/B".to_string()]));
+    assert_eq!(&std::fs::read(&dest).unwrap()[1036..bytes.len()], &bytes[1036..]);
 }
 
 #[test]
@@ -378,9 +415,14 @@ fn compressed_bsp_holds_the_same_map_in_the_layout_of_valve() {
 
         // a compressed map can be packed again, and compressing it again changes nothing
         let add = put(&dir, "new.txt", b"NEW CONTENT");
-        pack_files(&dest, &dir.join("packed.bsp"), &[PackFile { rel: "scripts/new.txt".into(), abs: add }]).unwrap();
+        pack_files(&dest, &dir.join("packed.bsp"), &[PackFile { rel: "scripts/new.txt".into(), abs: add }], &[("materials/maps/m/cubemap.vtf".into(), "materials/maps/n/cubemap.vtf".into())]).unwrap();
         let p = Bsp::open(&dir.join("packed.bsp")).unwrap();
-        assert_eq!(p.pak().unwrap().read("materials/maps/m/cubemap.vtf").unwrap(), [7; 5000]);
+        let pak = p.pak().unwrap();
+        for n in ["materials/maps/m/cubemap.vtf", "materials/maps/n/cubemap.vtf"] {
+            assert_eq!(pak.read(n).unwrap(), [7; 5000]); // the second name holds the compressed entry as it is
+        }
+        assert_eq!(pak.size(), 5);
+        assert_eq!(pack_files(&dest, &dir.join("no.bsp"), &[], &[("no/such.vtf".into(), "x.vtf".into())]).unwrap_err(), "pakfile: no entry no/such.vtf");
         assert_eq!(p.static_props().unwrap(), b.static_props().unwrap());
         let stamp = std::fs::read(&dest).unwrap();
         assert_eq!(compress_bsp(&dest, &dest, 1, &|_, _| {}).unwrap(), (after, after));
@@ -417,13 +459,13 @@ fn bsp_pack_files_refuses_corrupted_pakfiles() {
     let at = bsp.windows(4).position(|w| w == [0x50, 0x4b, 0x01, 0x02]).unwrap();
     bsp[at] = 0; // central directory signature
     let src = put(&dir, "bad.bsp", &bsp);
-    let e = pack_files(&src, &dir.join("o.bsp"), &[]).unwrap_err();
+    let e = pack_files(&src, &dir.join("o.bsp"), &[], &[]).unwrap_err();
     assert_eq!(e, "pakfile: corrupted central directory");
     let mut bsp = sample_bsp();
     let at = bsp.windows(4).position(|w| w == [0x50, 0x4b, 0x01, 0x02]).unwrap();
     bsp[at + 8] = 8; // data descriptor flag
     let src = put(&dir, "bad2.bsp", &bsp);
-    assert_eq!(pack_files(&src, &dir.join("o.bsp"), &[]).unwrap_err(), "pakfile: data descriptors are not supported");
+    assert_eq!(pack_files(&src, &dir.join("o.bsp"), &[], &[]).unwrap_err(), "pakfile: data descriptors are not supported");
 }
 
 // ---------- pak ----------
